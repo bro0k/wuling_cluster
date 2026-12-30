@@ -12,6 +12,7 @@ from inspect_eq100 import SHA256
 
 HERE = Path(__file__).resolve().parent
 FILES = ('instrument.zip', 'instrument_versions.txt', 'md5.txt', 'update_config.txt')
+SINGLE = ('instrument.zip', 'md5.txt')
 NAME = 'EQ100_Q10000600HA0140006_orig_base.zip'
 
 
@@ -25,27 +26,32 @@ def read_base(root):
     single = root/'update.bin'
     if not present:
         if not single.is_file():
-            raise ValueError('缺少 update.bin 或完整四件套')
+            raise ValueError('缺少 update.bin 或带 md5.txt 的 instrument.zip')
         image = single.read_bytes()
         check_image(image)
         return {'update.bin': image}
 
-    missing = [name for name in FILES if name not in present]
+    pair = set(present) == set(SINGLE)
+    missing = [name for name in FILES if name not in present] if not pair else []
     if missing:
         raise ValueError('底包文件不全，缺少 ' + ', '.join(missing))
-    files = {name: (root/name).read_bytes() for name in FILES}
+    files = {name: (root/name).read_bytes() for name in present}
     raw = files['instrument.zip']
     if files['md5.txt'].decode('ascii').strip().lower() != hashlib.md5(raw).hexdigest():
         raise ValueError('md5.txt 与 instrument.zip 不一致')
     with ZipFile(io.BytesIO(raw)) as z:
-        if sorted(z.namelist()) != ['mcuapp.bin', 'update.bin']:
-            raise ValueError('内层文件名或数量不符合云海式双文件结构')
-        if not z.getinfo('mcuapp.bin').file_size or sum(i.file_size for i in z.infolist()) > 64*1024**2:
+        names = sorted(z.namelist())
+        if names != ['update.bin'] and (pair or names != ['mcuapp.bin', 'update.bin']):
+            raise ValueError('云朵单镜像包仅允许根目录 update.bin，旧双文件包须带完整清单')
+        if any(not i.file_size for i in z.infolist()) or sum(i.file_size for i in z.infolist()) > 64*1024**2:
             raise ValueError('内层文件长度异常')
         check_image(z.read('update.bin'))
-        z.read('mcuapp.bin')  # 检查 ZIP CRC，无法证明 MCU 来源
+        if 'mcuapp.bin' in names:
+            z.read('mcuapp.bin')  # 兼容旧归档，检查 ZIP CRC
     if single.exists():
         check_image(single.read_bytes())
+    if pair:
+        return files
     cfg = json.loads(files['update_config.txt'])
     ecus = cfg.get('ecus') if isinstance(cfg, dict) else None
     if not (isinstance(ecus, list) and len(ecus) == 1 and isinstance(ecus[0], dict)
@@ -55,15 +61,33 @@ def read_base(root):
     return files
 
 
+def main_image(files):
+    if 'instrument.zip' in files:
+        with ZipFile(io.BytesIO(files['instrument.zip'])) as z:
+            image = z.read('update.bin')
+    else:
+        image = files['update.bin']
+    check_image(image)
+    return image
+
+
+def package_single(files, out):
+    """从已锁定的原件新建单镜像包。仅保留 update.bin，重新计算实际 ZIP 的 MD5。"""
+    image = main_image(files)
+    buf = io.BytesIO()
+    with ZipFile(buf, 'w') as z:
+        z.writestr(ZipInfo('update.bin'), image, compress_type=ZIP_DEFLATED, compresslevel=6)
+    raw = buf.getvalue()
+    out.mkdir(parents=True, exist_ok=False)
+    (out/'instrument.zip').write_bytes(raw)
+    (out/'md5.txt').write_bytes(hashlib.md5(raw).hexdigest().upper().encode('ascii'))
+    return read_base(out)
+
+
 def metadata(files):
     """仅对已锁定的主镜像使用固定偏移。外层字段仅从实际提供的文件读取。"""
     raw = files.get('instrument.zip')
-    if raw is None:
-        image = files['update.bin']
-    else:
-        with ZipFile(io.BytesIO(raw)) as z:
-            image = z.read('update.bin')
-    check_image(image)
+    image = main_image(files)
     magic, count, size, crc, tag = struct.unpack_from('<4sIII8s', image)
     parts = []
     for i in range(count):
@@ -84,11 +108,11 @@ def metadata(files):
                       software_fallback=text_at(0x2ABF64, 18)),
         'instrument_zip_md5': hashlib.md5(raw).hexdigest().upper() if raw else None,
         'targetVersion': json.loads(files['update_config.txt'])['ecus'][0]['targetVersion']
-                         if raw else None,
+                         if 'update_config.txt' in files else None,
         'missing_files': [name for name in FILES if name not in files],
         'notes': ['查询编号不能直接用作升级 partNumber。',
                   '回退软件号不能代替实车读数或 SW:Vx.xx 版本清单。',
-                  '未确认原厂 MCU 来源。md5.txt 应对应实际的 instrument.zip。'],
+                  'md5.txt 应对应实际的 instrument.zip。'],
     }
 
 
@@ -111,14 +135,21 @@ def main():
     cli.add_argument('--archive', nargs='?', type=Path, const=HERE/'build'/NAME,
                      help='另存资料 ZIP，可指定输出路径')
     cli.add_argument('--metadata', type=Path, help='另存 JSON 资料清单，不覆盖已有文件')
+    cli.add_argument('--single', type=Path, metavar='DIR',
+                     help='新建仅含 instrument.zip 和 md5.txt 的云朵目录，后续清单及归档以此为准')
     args = cli.parse_args()
     try:
         files = read_base(args.base)
         print('EQ100 主镜像 SHA-256 匹配', SHA256)
+        if args.single:
+            files = package_single(files, args.single)
+            print('已生成单镜像包', args.single)
         if 'update.bin' in files:
-            print('单镜像，未提供完整升级目录')
+            print('已读取原厂主镜像')
+        elif 'update_config.txt' not in files:
+            print('云朵单镜像包校验通过，instrument.zip MD5', files['md5.txt'].decode('ascii'))
         else:
-            print('四件套结构检查通过，MCU 及配置的原厂来源未确认')
+            print('带配置的参考目录结构检查通过，未验证实车兼容性')
         if args.metadata:
             report = metadata(files)
             args.metadata.parent.mkdir(parents=True, exist_ok=True)

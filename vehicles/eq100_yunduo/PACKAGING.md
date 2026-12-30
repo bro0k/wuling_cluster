@@ -26,6 +26,26 @@ MD5 与 SHA-256 用于比对已有样本。镜像匹配不证明车辆当前版�
 | BANI | 0x3C0000 | 0x475C90 | 0x0B5C90 |
 | ROMA | 0x4C0000 | 0x117E980 | 0xCBE980 |
 
+## 云朵单镜像打包
+
+本工程按 EQ100 单镜像方案生成资料包，只需要已核对的 update.bin，不依赖 mcuapp.bin，也不添加 MCU 占位文件。以下命令从本车型目录执行，输出目录须为新路径。
+
+```sh
+python3 build_base.py --single build/single/update --metadata build/single/EQ100_metadata.json
+python3 build_base.py --base build/single/update
+```
+
+```text
+build/single/
+├── EQ100_metadata.json
+└── update/
+    ├── instrument.zip
+    │   └── update.bin
+    └── md5.txt
+```
+
+md5.txt 是实际生成的 instrument.zip 的大写 MD5，32 字节，无换行。清单单独保存原件指纹、仪表编号和回退软件号。未生成无法确认的 instrument_versions.txt、update_config.txt。当前单镜像结构只做过本地打包和回读校验，未验证原厂升级程序能否接受此格式。没有集成实验遥测任务。
+
 ## 云海与云朵的资料差异
 
 [云海工程](https://github.com/bro0k/wuling_cluster/tree/feat/eq100-yunduo/vehicles/f410s_yunhai) 的 orig_base/ 从本地读取原厂升级目录。其 prebuilt/F410S_vid10010_v110.zip 是云海 V1.10 改版产物，原厂基线为 V1.09。外层 ZIP 的目录结构如下。
@@ -40,18 +60,19 @@ update/
 └── update_config.txt
 ```
 
-云海的 md5.txt 记录整个 instrument.zip 的 MD5。云朵现有 update.bin 仅对应内层一个文件。尚无同源云朵 instrument.zip、MCU 文件及三份清单，无法重建原厂四件套。云海的 MCU、版本清单和配置不能混用。同车型 SR 项目中的占位 MCU 也不作为原厂 MCU 收录。
+上述结构仅说明云海既有包。云朵单镜像模式不沿用云海 MCU、版本清单或配置。
 
 ## 校验下载归档
 
-将资料 ZIP 解压到独立目录，在含 SHA256SUMS 的目录运行以下命令。Windows 可用 PowerShell 的 Get-FileHash 对照上表。
+将资料 ZIP 解压到独立目录，在含 SHA256SUMS 的目录运行以下命令。单镜像包可另用第二条命令检查，Windows 用户可先解压 instrument.zip 再核对 update.bin。Windows 可用 PowerShell 的 Get-FileHash 对照上表。
 
 ```sh
 shasum -a 256 -c SHA256SUMS
+python3 -m zipfile -t update/instrument.zip
 ```
 
 ```powershell
-Get-FileHash .\orig_base\update.bin -Algorithm SHA256
+Get-FileHash .\update.bin -Algorithm SHA256
 ```
 
 ## 本地归档与打包命令
@@ -93,6 +114,6 @@ python3 build_base.py --metadata build/EQ100_metadata.json
 | 仪表编号 2 | 0x2B77C0 | 8450555 |
 | 回退软件号 | 0x2ABF64 | Q10000600HA0140006 |
 
-查询程序优先从 0x11 缓存读取软件号，特定字节为空或 0xFF 时使用内置值。两个编号用于查询回包，未证实是配置的 partNumber。单镜像模式将 targetVersion 和 instrument_zip_md5 留为 null。若有完整目录，则从实际配置读取目标版本并计算实际内层包 MD5，仅用于核对。
+查询程序优先从 0x11 缓存读取软件号，特定字节为空或 0xFF 时使用内置值。两个编号用于查询回包，未证实是配置的 partNumber。直接读取裸镜像时 targetVersion 和 instrument_zip_md5 均为 null。生成单镜像包后会写入实际 instrument_zip_md5。若有完整目录，则从实际配置读取目标版本并计算实际内层包 MD5，仅用于核对。
 
 本镜像有 mcuapp.bin 文件名引用和 ZIP 解析常量，未检出可直接提取的原厂 instrument.zip 或独立 MCU 分区。

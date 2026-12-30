@@ -81,3 +81,26 @@ class BaseTest(TestCase):
         self.assertIsNone(report['targetVersion'])
         with self.assertRaises(ValueError):
             base.metadata({'update.bin': b'other'})
+
+    def test_single_bundle(self):
+        self.full()
+        out = self.root/'update'
+        files = base.package_single(base.read_base(self.root), out)
+        self.assertEqual(files, base.read_base(out))
+        self.assertEqual(set(files), {'instrument.zip', 'md5.txt'})
+        with ZipFile(out/'instrument.zip') as z:
+            self.assertEqual(z.namelist(), ['update.bin'])
+            self.assertEqual(z.read('update.bin'), self.image)
+        self.assertEqual(files['md5.txt'], md5(files['instrument.zip']).hexdigest().upper().encode())
+        self.assertEqual(files, base.package_single({'update.bin': self.image}, self.root/'second'))
+        with self.assertRaises(FileExistsError):
+            base.package_single(files, out)
+        (out/'md5.txt').write_text('0'*32)
+        with self.assertRaises(ValueError):
+            base.read_base(out)
+
+    def test_single_rejects_other_model(self):
+        out = self.root/'wrong'
+        with self.assertRaises(ValueError):
+            base.package_single({'update.bin': b'F410S'}, out)
+        self.assertFalse(out.exists())

@@ -6,12 +6,13 @@
 
 ## 目标原厂底包
 
-按 [云海目录约定](../f410s_yunhai/README.md) 使用本地 `orig_base/` 或 `EQ100_ORIG_BASE` 环境变量。当前仅有云朵单镜像，完整升级四件套待核实。详见 [原厂镜像指纹、分区布局与打包说明](PACKAGING.md)。
+按 [云海目录约定](../f410s_yunhai/README.md) 使用本地 `orig_base/` 或 `EQ100_ORIG_BASE` 环境变量。云朵按单镜像打包，仅需 update.bin，不需要 MCU 文件。详见 [原厂镜像指纹、分区布局与打包说明](PACKAGING.md)。
 
-在本车型目录运行以下命令，输出 `build/EQ100_Q10000600HA0140006_orig_base.zip`。它只归档原件，不含实验代码，不可刷写。
+在本车型目录运行以下命令生成单镜像目录与校验清单。最后一条命令可选，另行输出 `build/EQ100_Q10000600HA0140006_orig_base.zip`。它只归档原件，不含实验代码，不可刷写。
 
 ```sh
 python3 inspect_eq100.py orig_base/update.bin
+python3 build_base.py --single build/single/update --metadata build/single/EQ100_metadata.json
 python3 build_base.py --archive
 ```
 
