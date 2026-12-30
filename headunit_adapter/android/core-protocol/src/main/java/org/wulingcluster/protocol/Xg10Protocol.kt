@@ -216,7 +216,8 @@ object Xg10Protocol {
         bb.int; bb.int; bb.int; bb.int // vbuf0/1
         val reconnects = bb.int.toLong() and 0xFFFFFFFFL
         val decodedFrames = bb.int.toLong() and 0xFFFFFFFFL
-        val animDone = (bb.get().toInt() and 0xFF) != 0
+        // XG10 v1 只定义 0/1。旧 SR 实现把耗时写在此处，异常值按未就绪处理。
+        val animDone = bb.get().toInt() == 1
         val activeMode = bb.get().toInt() and 0xFF
         val errFrames = bb.short.toInt() and 0xFFFF
         return Telemetry(

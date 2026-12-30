@@ -182,6 +182,8 @@ class F510sAdapter(
     }
 
     private fun sendGateRequest(enable: Boolean, playSplash: Boolean) {
+        val link = linkRef.get()
+        if (enable && !link.eq100VideoReady()) return
         returnGesture.resetSequence()
         resetPageBursts()
         desiredGateOn = enable
@@ -197,7 +199,9 @@ class F510sAdapter(
         if (
             !send10010(
                 Xg10Protocol.MSG_SET_GATE,
-                Xg10Protocol.packSetGate(enable, playSplash),
+                Xg10Protocol.packSetGate(
+                    enable, playSplash && (link.deviceInfo.modelId != "EQ100" || link.deviceInfo.caps and 0x20 != 0)
+                ),
                 seq = seq,
             )
         ) {
@@ -209,6 +213,7 @@ class F510sAdapter(
     @Synchronized
     private fun restoreGateIfNeeded() {
         val link = linkRef.get()
+        if (!link.eq100VideoReady()) return
         if (oemPause.pendingHold) {
             if (!link.port10010Connected || !link.animDone || !link.vehicleFresh) return
             val sample = currentSample() ?: return
@@ -250,13 +255,22 @@ class F510sAdapter(
         gateSplashInFlight = false
     }
 
+    // EQ100 首版只允许保留原厂图层的叠加模式，遥测专用固件不能启动视频。
+    private fun ClusterLinkSnapshot.eq100VideoReady(): Boolean {
+        if (deviceInfo.modelId != "EQ100") return true
+        val required = 0x01 or 0x04 or 0x10 or 0x40 // HELLO、叠加、车况、主机门控
+        return port10011Connected && vehicleFresh && animDone && deviceInfo.caps and required == required
+    }
+
     // Only the compositor requests sessions. The reader acknowledges them but never starts
     // another session from cached coordinates. STOP must be acknowledged before the next START.
     @Synchronized
     override fun prepareSession(window: VideoWindow, sample: VehicleSample): Int? {
         val link = linkRef.get()
         if (
-            oemPause.active || oemPause.pendingHold ||
+            !link.eq100VideoReady() ||
+                (link.deviceInfo.modelId == "EQ100" && window.mode == ClusterOutputMode.FULL_THEME) ||
+                oemPause.active || oemPause.pendingHold ||
                 !link.port10010Connected ||
                 !link.allowDisp ||
                 !link.animDone ||
@@ -996,6 +1010,26 @@ class F510sAdapter(
         val old = telemetry.current(elapsedMs())?.state
         val selection = targetSelection()
         val curLink = linkRef.get()
+        val swOffset = 16 + pkt10Len + 0x18
+        var swLength = 0
+        while (swLength < 19 && payload[swOffset + swLength] != 0.toByte()) swLength++
+        val swVersion = String(payload, swOffset, swLength, Charsets.US_ASCII)
+        // 仅接受已标准化的云朵 EV 数据。校验先于缓存，异常帧不能延长上一份车况。
+        val identified = curLink.deviceInfo
+        if (swVersion.startsWith("Q100", ignoreCase = true) || selection.equals("EQ100", true) ||
+            (identified.modelId == "EQ100" && (old != null || identified.detectedBy == DEVICE_INFO_SOURCE))
+        ) {
+            val valid = TargetRegistry.detectBySw(swVersion) == InstrumentTarget.EQ100 &&
+                (identified.detectedBy != DEVICE_INFO_SOURCE || identified.modelId == "EQ100") &&
+                payload[8].toInt() in 0..1 && curPage <= 15 && dispMode <= 4 &&
+                frameFlags <= 15 && payload[17].toInt() == 0 &&
+                payload[16 + 0x2A].toInt() in 0..100 &&
+                payload[16 + 0x3C].toInt().toChar() in "PRND"
+            if (!valid) {
+                if (curLink.vehicleFresh) invalidateVehicle("云朵车况字段或软件号异常")
+                return null
+            }
+        }
         previousPayload = payload
         // 手动换型和迟到的 0x03 都可能不改变车况字节。
         if (
@@ -1085,10 +1119,6 @@ class F510sAdapter(
             )
                 old.clockText
             else String.format("%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
-        val swOffset = 16 + pkt10Len + 0x18
-        var swLength = 0
-        while (swLength < 19 && payload[swOffset + swLength] != 0.toByte()) swLength++
-        val swVersion = String(payload, swOffset, swLength, Charsets.US_ASCII)
         val hevOdoKm = p11.getInt(0x2C).toLong() and 0xFFFFFFFFL
 
         // 多固件车型识别（一个 App 适配多个 XG10 仪表固件）：

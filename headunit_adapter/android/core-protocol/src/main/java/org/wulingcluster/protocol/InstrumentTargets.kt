@@ -35,6 +35,13 @@ enum class InstrumentTarget(
         capsHint = "0xFF（实车底包 410S00600HA0140002）",
         notes = "宝骏云海 F410S（HV10410S）：10010+10011 双端口，实车确认 5 页循环",
     ),
+    EQ100(
+        id = "EQ100",
+        displayName = "宝骏云朵 EQ100（实验）",
+        swTokens = listOf("Q10000600HA0140006"),
+        capsHint = "仅验证标准双端口协议，实车待核对",
+        notes = "仅按完整软件号识别，单端口 SR 固件不提供车况",
+    ),
     ICV224_XG10(
         id = "ICV224_XG10",
         displayName = "五菱 ic_V2.24 XG10 候选",
@@ -85,11 +92,14 @@ object TargetRegistry {
         val conflict: Boolean = false,
     )
 
-    /** 仅按 pkt11 软件号识别；多个 token 时按枚举顺序（F510S→F510C→F410S→ICV224）。 */
+    /** 云朵严格匹配完整软件号，其他车型沿用特征串。 */
     fun detectBySw(swVersion: String): InstrumentTarget? {
         val sw = swVersion.trim().uppercase()
         if (sw.isEmpty()) return null
-        return entries.firstOrNull { t -> t.swTokens.any { sw.contains(it.uppercase()) } }
+        return entries.firstOrNull { t ->
+            if (t == InstrumentTarget.EQ100) sw in t.swTokens
+            else t.swTokens.any { sw.contains(it.uppercase()) }
+        }
     }
 
     /**
@@ -98,7 +108,7 @@ object TargetRegistry {
      */
     fun resolve(swVersion: String, selectedId: String): Resolution {
         val observed = detectBySw(swVersion)
-        val forced = byId(selectedId)
+        val forced = byId(selectedId)?.takeUnless { it == InstrumentTarget.EQ100 && observed == null }
         if (forced != null) {
             if (observed != null && observed != forced) {
                 return Resolution(
