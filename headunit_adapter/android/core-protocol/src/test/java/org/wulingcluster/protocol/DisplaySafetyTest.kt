@@ -12,6 +12,65 @@ import org.junit.Test
 import org.wulingcluster.sdk.StandardVehicleState
 
 class DisplaySafetyTest {
+    @Test fun eq100RequiresFreshValidatedEvDataAndRecoversAfterLoss() {
+        val ports = ServerSocket(0).use { a -> ServerSocket(0).use { b -> a.localPort to b.localPort } }
+        val adapter = F510sAdapter(ports.first, ports.second, object : VehicleAdapterListener {
+            override fun onLinkChanged(snapshot: ClusterLinkSnapshot) {}
+            override fun onVehicleState(state: StandardVehicleState) {}
+            override fun onPageKeyEvent(prevPage: Int, newPage: Int, direction: Int) {}
+            override fun onProtocolLog(level: String, message: String) {}
+        })
+        fun body(tick: Int, soc: Int = 73) = ByteBuffer.allocate(184).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0, tick).putShort(12, 112).putShort(14, 56)
+            putShort(16 + 0x1c, 42).put(16 + 0x2a, soc.toByte()).put(16 + 0x3c, 'D'.code.toByte())
+            position(128 + 0x18)
+            put("Q10000600HA0140006".toByteArray())
+        }.array()
+        adapter.start()
+        try {
+            connect(ports.first).use { video ->
+                val hello = ByteBuffer.allocate(56).order(ByteOrder.LITTLE_ENDIAN)
+                hello.putShort(0, 1280).putShort(2, 480).putInt(4, 0x11).put(52, 1)
+                video.write(Xg10Protocol.MSG_HELLO_TELEMETRY, 1, hello.array())
+                waitFor { adapter.currentLink().animDone }
+                assertNull(adapter.currentSample())
+                assertNull(adapter.decodeVehicleState184(body(1, 255)))
+                assertNull(adapter.decodeVehicleState184(body(2).apply { this[17] = 1 }))
+                assertNull(adapter.decodeVehicleState184(body(3).apply { this[170] = 88 }))
+                assertFalse(adapter.currentLink().vehicleFresh)
+                connect(ports.second).use { car ->
+                    car.write(Xg10Protocol.MSG_VEHICLE_STATE, 1, body(10))
+                    waitFor { adapter.currentSample() != null }
+                    val state = adapter.currentSample()!!.state
+                    assertEquals("EQ100", state.modelId)
+                    assertEquals(42, state.speedKmh)
+                    assertEquals(73, state.soc)
+                    assertEquals("D", state.gear)
+                    // 遥测阶段无视频或门控能力，不得向仪表发送自动开门请求。
+                    val input = DataInputStream(video.getInputStream())
+                    video.soTimeout = 250
+                    assertThrows(java.net.SocketTimeoutException::class.java) { input.readByte() }
+                    video.soTimeout = 2500
+                    hello.putInt(4, 0x57)
+                    video.write(Xg10Protocol.MSG_HELLO_TELEMETRY, 2, hello.array())
+                    val gate = Xg10Protocol.readFrame(input)
+                    assertEquals(Xg10Protocol.MSG_SET_GATE, gate.msgType)
+                    video.ack(gate)
+                    assertNull(adapter.decodeVehicleState184(body(10)))
+                    assertNull(adapter.decodeVehicleState184(body(11, 255)))
+                    waitFor { !adapter.currentLink().vehicleFresh }
+                    assertNull(adapter.currentSample())
+                    car.write(Xg10Protocol.MSG_VEHICLE_STATE, 2, body(12, 74))
+                    waitFor { adapter.currentSample()?.state?.soc == 74 }
+                }
+                waitFor { !adapter.currentLink().vehicleFresh }
+                assertNull(adapter.currentSample())
+            }
+        } finally {
+            adapter.stop()
+        }
+    }
+
     @Test
     fun lampTable45AndDecodeAllExtendedBits() {
         val table = Xg10Protocol.F510S_LAMP_TABLE

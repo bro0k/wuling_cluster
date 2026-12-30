@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MultiTargetTest {
+    @Test fun eq100RequiresExactSoftwareAndOverridesWrongSelection() {
+        val sw = "Q10000600HA0140006"
+        val r = TargetRegistry.resolve(sw, "F410S")
+        assertEquals("EQ100", r.target?.id)
+        assertTrue(r.conflict)
+        assertNull(TargetRegistry.detectBySw(sw + "X"))
+        assertNull(TargetRegistry.detectBySw("Q10000600HA0140007"))
+        assertNull(TargetRegistry.resolve("", "EQ100").target)
+    }
+
+    @Test fun decodeTimingDoesNotIndicateBootReady() {
+        val hello = ByteArray(56)
+        hello[52] = 19
+        assertFalse(Xg10Protocol.parseTelemetry(hello)?.animDone == true)
+    }
     @Test fun swDetectionCoversSupportedFirmwares() {
         assertEquals(InstrumentTarget.F510S, TargetRegistry.detectBySw("F510S-SIM-V1"))
         assertEquals(InstrumentTarget.F510C, TargetRegistry.detectBySw("F510C-V226"))
