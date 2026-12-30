@@ -36,6 +36,7 @@ class StoreProtocolTest {
         val info = doc.toStoreInfo()
         assertEquals(MAX_STORE_BYTES, info.maxUploadBytes)
         assertEquals(listOf("极简", "机械"), info.categories)
+        assertFalse("EQ100" in info.models)
         assertTrue(info.like)
         assertFalse(info.upload)
         assertTrue(runCatching { doc.put("apiVersion", 2).toStoreInfo() }.isFailure)
@@ -44,6 +45,8 @@ class StoreProtocolTest {
     @Test fun modelRuntimeAppAndFormatCheckedIndependently() {
         val version = release().toStoreVersion()
         assertNull(incompatibilityReason(version, 10002, "F510S"))
+        assertNotNull(incompatibilityReason(version, 10002, "EQ100"))
+        assertNull(incompatibilityReason(version.copy(supportedModels = listOf("EQ100")), 10002, "EQ100"))
         assertNull(incompatibilityReason(version, 10003, ""))
         assertNotNull(incompatibilityReason(version, 10002, "F410S"))
         assertNotNull(incompatibilityReason(version, 10001, "F510C"))

@@ -12,6 +12,43 @@ import org.junit.Test
 import org.wulingcluster.sdk.StandardVehicleState
 
 class DisplaySafetyTest {
+    private val listener = object : VehicleAdapterListener {
+        override fun onLinkChanged(snapshot: ClusterLinkSnapshot) {}
+        override fun onVehicleState(state: StandardVehicleState) {}
+        override fun onPageKeyEvent(prevPage: Int, newPage: Int, direction: Int) {}
+        override fun onProtocolLog(level: String, message: String) {}
+    }
+
+    @Test fun eq100DecodesArmBenchFrame() {
+        // 与 vehicles/eq100_yunduo/test_unicorn_eq100.py 共用整帧，输入为合成 UART。
+        val hex = requireNotNull(javaClass.getResource("/eq100-body.hex")).readText().trim()
+        val raw = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        assertEquals(204, raw.size)
+        val ports = ServerSocket(0).use { a -> ServerSocket(0).use { b -> a.localPort to b.localPort } }
+        val adapter = F510sAdapter(ports.first, ports.second, listener)
+        adapter.start()
+        try {
+            connect(ports.second).use { car ->
+                car.getOutputStream().write(raw)
+                waitFor { adapter.currentSample() != null }
+                val s = requireNotNull(adapter.currentSample()).state
+                assertEquals("EQ100", s.modelId)
+                assertEquals(71, s.speedKmh)
+                assertEquals("D", s.gear)
+                assertEquals(78, s.soc)
+                assertEquals(326, s.evRangeKm)
+                assertEquals(0x2161, s.carBodyWord)
+                assertFalse(s.allowDisp)
+                assertFalse(adapter.currentLink().port10010Connected)
+                assertFalse(adapter.currentLink().sessionReady)
+            }
+            waitFor { !adapter.currentLink().vehicleFresh }
+            assertNull(adapter.currentSample())
+        } finally {
+            adapter.stop()
+        }
+    }
+
     @Test fun eq100PopupNumbersAreModelSpecific() {
         fun popup(id: Int) = StandardVehicleState(modelId = "EQ100", faultPopupId = id, adasPopupId = id)
         assertEquals("请检查轮胎压力", popup(3).faultPopupText)
@@ -25,12 +62,7 @@ class DisplaySafetyTest {
 
     @Test fun eq100RequiresFreshValidatedEvDataAndRecoversAfterLoss() {
         val ports = ServerSocket(0).use { a -> ServerSocket(0).use { b -> a.localPort to b.localPort } }
-        val adapter = F510sAdapter(ports.first, ports.second, object : VehicleAdapterListener {
-            override fun onLinkChanged(snapshot: ClusterLinkSnapshot) {}
-            override fun onVehicleState(state: StandardVehicleState) {}
-            override fun onPageKeyEvent(prevPage: Int, newPage: Int, direction: Int) {}
-            override fun onProtocolLog(level: String, message: String) {}
-        })
+        val adapter = F510sAdapter(ports.first, ports.second, listener)
         fun body(tick: Int, soc: Int = 73) = ByteBuffer.allocate(184).order(ByteOrder.LITTLE_ENDIAN).apply {
             putInt(0, tick).putShort(12, 112).putShort(14, 56)
             putShort(16 + 0x1c, 42).put(16 + 0x2a, soc.toByte()).put(16 + 0x3c, 'D'.code.toByte())

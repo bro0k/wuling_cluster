@@ -877,9 +877,9 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
     /** 待机、巡航、导航共用同一帧的车型和门灯状态。 */
     fun prepareEgoCar(state: StandardVehicleState?) {
         val model = state?.modelId
-        carWord = NavCarSignals.visibleWord(model, state?.carBodyWord ?: 0)
-        // F410S 暂无随项目分发的原厂车模。使用通用矢量示意，避免回退到静态 F510S。
-        useGenericCar = model == "F410S"
+        carWord = state?.validBodyWord() ?: 0
+        // 云海和云朵暂无随项目分发的原厂车模。使用通用矢量示意，避免回退到静态 F510S。
+        useGenericCar = NavCarSignals.usesGenericCar(model)
         carArtwork = when (model) {
             "F510C" -> f510cArtwork
             "F510S" -> f510sArtwork
@@ -968,7 +968,7 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
                 return
             }
 
-            // 通用矢量与缺图兜底共用车身材质。仅 F410S 叠加实时信号。
+            // 通用矢量与缺图兜底共用车身材质。仅云海和云朵 叠加实时信号。
             prepareCar()
             canvas.scale(width / 96f, height / 96f)
             canvas.translate(-48f, -96f)
@@ -1010,7 +1010,7 @@ class F510sNavVectorAssets(private val style: F510sNavVisualStyle) {
         }
     }
 
-    /** F410S 通用矢量示意，非原厂图层。按 96×96 车身坐标绘制，门灯只取当帧有效位。 */
+    /** 云海和云朵通用矢量示意，非原厂图层。按 96×96 车身坐标绘制，门灯只取当帧有效位。 */
     private class GenericParts {
         val door = Path().apply {
             moveTo(17f, 0f)

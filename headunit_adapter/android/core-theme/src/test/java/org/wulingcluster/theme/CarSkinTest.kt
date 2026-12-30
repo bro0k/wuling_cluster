@@ -45,13 +45,25 @@ class CarSkinTest {
     }
 
     @Test
-    fun everyBodyBitDrivesItsOwnLayerAcrossBothModels() {
+    fun eq100UsesGenericBodyAndClearsStaleSignals() {
+        val s = state.copy(modelId = "EQ100", powertrain = "EV", powertrainCode = 0,
+            vehicleFresh = true, carBodyWord = 0xffff)
+        assertTrue(NavCarSignals.usesGenericCar(s.modelId))
+        assertEquals(0xb7ef, s.validBodyWord())
+        assertEquals(0, s.copy(carBodyWord = 0).validBodyWord())
+        assertNull(s.copy(vehicleFresh = false).validBodyWord())
+        assertTrue(InstrumentSignals.matches("model:EQ100", s))
+        assertFalse(InstrumentSignals.matches("model:F410S", s))
+    }
+
+    @Test
+    fun everyBodyBitDrivesItsOwnLayerAcrossSupportedModels() {
         val skin = CarSkin.parse(skin(*CarSkin.baseNames.keys.toTypedArray()).params())
         val doors = mapOf(1 to "front_left", 2 to "front_right", 4 to "rear_left", 8 to "rear_right", 32 to "tail")
         val lights = mapOf(64 to "low_beam", 128 to "high_beam", 256 to "turn_left", 512 to "turn_right",
             1024 to "position", 4096 to "rear_fog", 8192 to "brake", 32768 to "reverse")
         assertEquals(19, skin.images.size)
-        for (model in listOf("F510C", "F510S")) {
+        for (model in listOf("F510C", "F510S", "F410S", "EQ100")) {
             val bits = (doors.keys + lights.keys).toList()
             for (combo in 0 until (1 shl bits.size)) {
                 var word = 0

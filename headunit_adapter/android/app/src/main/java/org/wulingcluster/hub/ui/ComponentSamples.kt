@@ -22,7 +22,7 @@ internal data class AssistPreview(
 /** 仅供主题编辑器预览，独立于实车数据源及主题文件。 */
 internal object ComponentSamples {
     // 静态画布固定在闪烁亮相，避免进入编辑器时碰巧看不到变道指示。
-    val models = listOf("F510S", "F510C", "F410S")
+    val models = NavCarSignals.models
     const val PREVIEW_TIME_MS = 60_000L
     const val ASSIST = 4
     const val ASSIST_WARNING = 5
@@ -120,7 +120,7 @@ internal object ComponentSamples {
         val cruise = scenario == 1 || drivingAssist
         val warning = scenario == 2
         val charging = scenario == 3
-        val hybrid = base.powertrain == "PHEV"
+        val hybrid = model != "EQ100" && base.powertrain == "PHEV"
         val lamps = (base.activeLamps + when (scenario) {
             1, ASSIST, ASSIST_WARNING -> listOf("hv_ready")
             2 -> listOf("tire_pressure", "adas_collision")
@@ -170,7 +170,9 @@ internal object ComponentSamples {
             pageStatusWord = base.curPage.toLong() shl 1, soundWord = 0L, soundWordHigh = 0L,
             instrumentMonth = 12, instrumentDay = 28, instrumentSecond = 4,
             mcuVersionMajor = 1, mcuVersionMinor = 2, swVersion = "DEMO-" + model,
+            powertrain = if (hybrid) "PHEV" else "EV",
             modelId = model, driveMode = mode, powertrainCode = if (hybrid) 1 else 0,
+            hevOdoKm = if (hybrid) base.hevOdoKm else 0L,
             fuelRangeKm = if (hybrid) base.fuelRangeKm else 0,
             fuelBars = when {
                 !hybrid -> 0
@@ -185,7 +187,11 @@ internal object ComponentSamples {
             activeLamps = lamps, hdcState = hdc, brakeYellowActive = yellowBrake,
             lampWord1 = word1, lampWord2 = word2,
             driverAssist = assist, adasCollisionState = collision,
-            faultPopupId = if (warning) 6 else 0,
+            faultPopupId = when {
+                !warning -> 0
+                model == "EQ100" -> 3
+                else -> 6
+            },
             adasPopupId = when {
                 warning -> 2
                 takeover -> 6

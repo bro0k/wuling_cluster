@@ -5,7 +5,7 @@ import org.wulingcluster.sdk.StandardVehicleState
 
 /** 失联时三个字段都被清空。有效的全零帧与缺失信号必须区分。 */
 internal fun StandardVehicleState.validBodyWord(): Int? {
-    if (!DriverAssistState.supports(modelId)) return null
+    if (vehicleFresh == false || !DriverAssistState.supports(modelId)) return null
     if (carBodyWord == 0 && driverAssist == null && powertrainCode == null) return null
     return NavCarSignals.visibleWord(modelId, carBodyWord)
 }
@@ -28,10 +28,11 @@ object NavCarSignals {
     const val MASK = LEFT_FRONT or RIGHT_FRONT or LEFT_REAR or RIGHT_REAR or TAIL or
         LOW_BEAM or HIGH_BEAM or TURN_LEFT or TURN_RIGHT or POSITION or REAR_FOG or BRAKE or REVERSE
 
-    fun visibleWord(modelId: String?, raw: Int): Int = when (modelId) {
-        "F510C", "F510S", "F410S" -> raw and MASK
-        else -> 0
-    }
+    val models = listOf("F510S", "F510C", "F410S", "EQ100")
+
+    fun usesGenericCar(modelId: String?) = modelId == "F410S" || modelId == "EQ100"
+
+    fun visibleWord(modelId: String?, raw: Int): Int = if (modelId in models) raw and MASK else 0
 }
 
 /** 固件控件相对 NomCar 的原始偏移，按数组顺序叠加。车门和前照灯光束可延伸到底图之外。 */

@@ -83,7 +83,8 @@ internal class StudioState(initial: ThemePackage) {
     var dirty by mutableStateOf(false)
     var drawer by mutableStateOf("")
     var demoGear by mutableStateOf("D")
-    var electric by mutableStateOf(false)
+    var electricPreference by mutableStateOf(false)
+    val electric get() = vehicleModel == "EQ100" || electricPreference
     var vehicleModel by mutableStateOf(initial.manifest.modelId.takeIf { it in ComponentSamples.models } ?: "F510S")
     var navPreview by mutableStateOf(NavigationPreview.NAVIGATION)
     var previewMusic by mutableStateOf(true)

@@ -39,8 +39,8 @@ enum class InstrumentTarget(
         id = "EQ100",
         displayName = "宝骏云朵 EQ100（实验）",
         swTokens = listOf("Q10000600HA0140006"),
-        capsHint = "仅验证标准双端口协议，实车待核对",
-        notes = "仅按完整软件号识别，单端口 SR 固件不提供车况",
+        capsHint = "10011 遥测台架，实车待核对",
+        notes = "仅识别 Q10000600HA0140006，单端口 SR 固件不提供车况",
     ),
     ICV224_XG10(
         id = "ICV224_XG10",

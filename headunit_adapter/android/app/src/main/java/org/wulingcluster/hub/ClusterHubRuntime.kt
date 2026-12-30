@@ -251,7 +251,7 @@ object ClusterHubRuntime {
     )
     val allowedPackages: StateFlow<Set<String>> = _allowedPackages.asStateFlow()
 
-    // 多固件车型档案（auto / F510S / F510C / F410S / ICV224_XG10）
+    // 多固件车型档案（自动识别或选择 TargetRegistry 中的车型）
     private val _targetSelection = MutableStateFlow(TargetRegistry.AUTO)
     val targetSelection: StateFlow<String> = _targetSelection.asStateFlow()
 

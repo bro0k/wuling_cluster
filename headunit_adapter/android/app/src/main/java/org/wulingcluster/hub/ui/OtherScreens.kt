@@ -220,6 +220,7 @@ private fun InstrumentDiagnostics(sample: StandardVehicleState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
     val link by ClusterHubRuntime.link.collectAsState()
@@ -249,7 +250,8 @@ fun SettingsScreen() {
                     KeyVal("累计解码 / 错误帧", "${link.clusterDecodedFrames} / ${link.clusterErrFrames}")
                     Spacer(Modifier.height(4.dp))
                     Text("多固件车型档案（一个 App 适配多个仪表固件）", color = BizColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         BizOutlineButton(
                             text = "自动识别",
                             active = targetSelection == TargetRegistry.AUTO,
@@ -265,7 +267,7 @@ fun SettingsScreen() {
                     }
                     val activeTarget = TargetRegistry.byId(targetSelection)
                     Text(
-                        "当前档案：" + (activeTarget?.let { "${it.displayName} · ${it.notes} · caps ${it.capsHint}" } ?: "自动识别（按 pkt11 软件号切换 F510S/F510C/F410S/ICV224）"),
+                        "当前档案：" + (activeTarget?.let { "${it.displayName} · ${it.notes} · caps ${it.capsHint}" } ?: "自动识别（按 pkt11 软件号切换 ${TargetRegistry.entries.joinToString("/") { it.id }}）"),
                         color = BizColors.TextSecondary,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,

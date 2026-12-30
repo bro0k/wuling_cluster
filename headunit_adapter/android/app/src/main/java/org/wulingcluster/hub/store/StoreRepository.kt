@@ -49,7 +49,7 @@ class StoreRepository private constructor(context: Context) {
     val model: String get() {
         val link = Hub.link.value
         val id = if (link.vehicleFresh) link.deviceInfo.modelId else Hub.targetSelection.value
-        return id.takeIf { it == "F510S" || it == "F510C" || it == "F410S" }.orEmpty()
+        return id.takeIf { it == "F510S" || it == "F510C" || it == "F410S" || it == "EQ100" }.orEmpty()
     }
 
     private val sources = ConcurrentHashMap<String, StoreInfo>()

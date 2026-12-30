@@ -8,6 +8,18 @@
 
 [构建与复测](BENCH.md) 使用单个 ARM ELF 运行原厂接收代码与 10011 任务。台架提供回调、调度和网络替身。原厂 USB 和 NCM 文件存在性分支均拒绝仅含 update.bin 的输入。单镜像资料包不作为升级包。
 
+## 与上游云海适配的对应关系
+
+对照 [PR #14](https://github.com/ccffee-jc/wuling_cluster/pull/14) 的车型分层，复用 Hub 和主题接口。云朵仍处于单镜像软件台架阶段。
+
+| 模块 | EQ100 实现与验证范围 |
+| --- | --- |
+| 车型识别 | 使用 TargetRegistry 和 pkt11 完整软件号。手动选择仅供预览，不能把未知版本认作已验证固件。 |
+| 车身通道 | 原厂 UART 接收代码 → 云朵字段映射 → veh10011 → XG10。Hub 可单独接收 10011，断连清除样本。 |
+| 主题与导航 | 使用 `model:EQ100`、通用矢量车模、5 个门位和 8 个灯位。编辑器固定纯电预览。主题源需明确列出云朵才会在旧车型列表中增加它。 |
+| 构建和测试 | `bench.py` 构建 ARM ELF，`test_unicorn_eq100.py` 复测原厂代码和发送任务，Android 使用同一条合成测试帧。 |
+| 显示与分页 | 10010 仅有 HELLO 编码和 Hub 侧协议测试。未接入云朵原厂视频任务、首帧确认、截图、看门狗或实车分页。云海的五页循环、链接地址及其升级包不适用于云朵。 |
+
 ## 目标原厂底包
 
 按 [云海目录约定](../f410s_yunhai/README.md) 使用本地 `orig_base/` 或 `EQ100_ORIG_BASE` 环境变量。云朵按单镜像打包，仅需 update.bin，不需要 MCU 文件。详见 [原厂镜像指纹、分区布局与打包说明](PACKAGING.md)。
@@ -32,12 +44,16 @@ SR 案例的 10010 HELLO 用解码时间替代动画状态，且声明了没有�
 
 ```sh
 python3 vehicles/eq100_yunduo/inspect_eq100.py /path/to/update.bin
-python3 vehicles/eq100_yunduo/test_xg10.py
+export EQ100_SR_C=/path/to/eq100-sr-instrument/instrument/src/vid10010_q100.c
+python3 -m unittest discover -s vehicles/eq100_yunduo -v
 cd headunit_adapter/android
-gradle :core-protocol:testDebugUnitTest
+gradle :core-protocol:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+gradle :core-theme:testDebugUnitTest --tests '*CarSkinTest' --tests '*ContractTest'
 ```
 
-前两项分别只读检查已知样本、编译临时动态库并与模拟器逐字节对照。最后一项需要 Android SDK 和 Gradle，覆盖 Hub 双端口回环、车型冲突、异常值和恢复。合成车况只用于测试。
+将原厂 update.bin 放入本车型的 orig_base 目录，或设置 EQ100_ORIG_BASE 指向含该文件的目录。依赖见 [台架说明](BENCH.md)。未设置 EQ100_SR_C 时 discover 会跳过 5 项 ARM 测试。Android 需要 JDK 17、Android SDK 34 和 Gradle 8.7。完整主题回归使用 `gradle :core-theme:testDebugUnitTest`。
+
+跨端样本 [eq100-body.hex](../../headunit_adapter/android/core-protocol/src/test/resources/eq100-body.hex) 来自合成 UART 输入。ARM 测试逐字节比较 TCP 首帧，Android 的 `eq100DecodesArmBenchFrame` 将这 204 字节回放给本地 10011 监听器，不连接 10010。应读到 71 km/h、D 挡、78%、326 km 和门灯字 0x2161，断开后无有效车况。该测试没有连接实车。
 
 ## 仪表侧接口
 

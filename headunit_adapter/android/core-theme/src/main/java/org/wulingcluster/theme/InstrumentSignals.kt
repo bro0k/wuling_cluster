@@ -310,7 +310,7 @@ object InstrumentSignals {
             rule("state:$key", label) { assist?.let(matches) == true }
         }
 
-        for (model in listOf("F510C", "F510S", "F410S")) rule("model:$model", "车型 · $model") { modelId == model }
+        for (model in NavCarSignals.models) rule("model:$model", "车型 · $model") { modelId == model }
         val modes = mapOf(
             "N" to DriveModeDisplay.STANDARD, "E" to DriveModeDisplay.ECO, "e" to DriveModeDisplay.ECO_PLUS,
             "S" to DriveModeDisplay.SPORT, "P" to DriveModeDisplay.PERSONAL,

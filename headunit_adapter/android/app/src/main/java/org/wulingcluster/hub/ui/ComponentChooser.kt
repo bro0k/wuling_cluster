@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.wulingcluster.theme.NavCarSignals
 import org.wulingcluster.theme.ClusterComponent
 import org.wulingcluster.theme.ComponentGroup
 import org.wulingcluster.theme.WidgetType
@@ -41,7 +42,7 @@ private data class ComponentChoice(
         ClusterComponent.REAR_WARNING -> "智驾 ADAS 后车 后方碰撞 告警"
         ClusterComponent.LANE_DEPARTURE -> "智驾 ADAS 偏离预警"
         ClusterComponent.LANE_CHANGE -> "智驾 ADAS 换道 左变道 右变道"
-        ClusterComponent.CAR -> "F510C F510S F410S 宝骏 云海 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯"
+        ClusterComponent.CAR -> "F510C F510S F410S EQ100 宝骏 云海 云朵 星光 自定义车模 车模换肤 车门 车灯 刹车 转向 远光 近光 雾灯"
         ClusterComponent.POWER_STATE -> "READY HV 经济+ 运动 模式"
         ClusterComponent.ENERGY -> "能源 SOC"
         ClusterComponent.CRUISE -> "定速 ACC"
@@ -115,8 +116,8 @@ internal fun VehicleExamples(s: StudioState) {
             }
         }
     }
-    if (s.vehicleModel == "F410S") {
-        Text("宝骏云海使用通用矢量车模示意，支持 5 个门位和 8 个灯位联动。")
+    if (NavCarSignals.usesGenericCar(s.vehicleModel)) {
+        Text("当前车型使用通用矢量车模示意，支持 5 个门位和 8 个灯位联动。")
     }
     Bar {
         for ((mode, label) in mapOf("N" to "标准", "E" to "经济", "e" to "经济+", "S" to "运动", "P" to "个性化")) {
