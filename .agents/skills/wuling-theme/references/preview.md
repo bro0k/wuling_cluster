@@ -5,7 +5,7 @@
 ## 定位本机环境
 
 1. 优先用当前项目和环境变量 `WULING_ANDROID_ROOT`、`WULING_RENDER_DEPS`，或以参数明确指定。Windows 已使用过本项目时，可在用户的 `WorkBuddy/*/wuling_cluster/headunit_adapter/android` 和 `Documents/Codex/*/*/work/road-native` 中分别查找工程和测试依赖。多份工程时按用户指定的目标版本核对。不要将个人路径写入可分享的主题包。
-2. `--android-root` 指向含 `app`、`core-theme`、`cluster-sdk`、`core-protocol`、`theme-visual-nav-fullbleed` 的目录。需要同一次构建的 `app/build/outputs/apk/debug/app-debug.apk` 和后四个模块的 `build/tmp/kotlin-classes/debug`。核实构建是否对应目标源码。源代码有更新时，不能声称旧 APK 的画面已经覆盖新功能。
+2. `--android-root` 指向含 `app`、`core-theme`、`cluster-sdk`、`core-protocol`、`theme-visual-nav-fullbleed` 的目录。需要同一次构建的 `app/build/outputs/apk/debug/app-debug.apk`、同目录的 `output-metadata.json` 和后四个模块的 `build/tmp/kotlin-classes/debug`。工具读取该 APK 的实际版本号验证最低基座要求。核实构建是否对应目标源码。源代码有更新时，不能声称旧 APK 的画面已经覆盖新功能。
 3. 参考环境为 JDK 21、Android SDK platform 34、Gradle 8.11.1 和 Gradle 缓存中的 Kotlin 标准库 1.9.24。脚本读取 `JAVA_HOME`、`ANDROID_HOME` 或 `ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`、`GRADLE_HOME`。也可传 `--jdk`、`--sdk`、`--gradle-user-home`、`--gradle-home`。Windows 的原生绘图库需要短且只含 ASCII 的临时路径，必要时传 `--temp-root` 指向这样的已有目录。
 4. `--deps` 指向已有的 Robolectric 缓存目录。根部要有 `android-all-instrumented-14-robolectric-10818077-i6.jar`。其 `lib/` 下需有 Robolectric 4.12.2、JUnit 4.13.2 及传递依赖、原生绘图库，并包含从 AndroidX 的 monitor 1.6.1 和 espresso-idling-resource 3.5.1 两个 AAR 取出的 `classes.jar`，分别命名为 `monitor-1.6.1.jar` 和 `espresso-idling-resource-3.5.1.jar`。技能包不附带这些二进制文件。
 
@@ -23,7 +23,7 @@ python -B "$scripts/render_theme.py" work/preview.wctheme.zip work/shots --andro
 python -B "$scripts/wctheme.py" check work/shots/roundtrip.wctheme.zip
 ```
 
-脚本先静态校验，再在 Robolectric Android 34 隔离应用环境里运行项目的 `ThemeRepository` 和 `ThemeCanvasRenderer`。它确认导入、导出、重导入的节点一致，并检查及激活自动档案、F510C、F510S 和 F410S。模拟启用只发生在测试进程中。`roundtrip.wctheme.zip` 供复核，不作为成品替代原始包。三个车型各生成 32 张 1280×480 的 PNG。固定输入只会触发主题已包含的节点，未放置的组件不会凭空出现。
+脚本先静态校验，再在 Robolectric Android 34 隔离应用环境里运行项目的 `ThemeRepository` 和 `ThemeCanvasRenderer`。它确认导入、导出、重导入的节点一致，并检查及激活自动档案和 `supportedModels` 声明的本地已知车型。未声明时默认检查 F510C、F510S 和 F410S。模拟启用只发生在测试进程中。`roundtrip.wctheme.zip` 供复核，不作为成品替代原始包。每个适用车型生成 32 张 1280×480 的 PNG。固定输入只会触发主题已包含的节点，未放置的组件不会凭空出现。
 
 | 文件后缀 | 目视检查 |
 | --- | --- |

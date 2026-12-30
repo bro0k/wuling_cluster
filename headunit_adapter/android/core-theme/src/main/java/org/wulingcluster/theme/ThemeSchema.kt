@@ -214,9 +214,12 @@ data class ThemeWidget(
             )
 
         private fun rawParams(value: Any?): String = when (value) {
-            null, JSONObject.NULL -> ""
-            is JSONObject, is JSONArray -> value.toString()
-            else -> value.toString()
+            null, JSONObject.NULL, "" -> ""
+            is JSONObject -> value.toString()
+            // Legacy writers nested an encoded JSON object in a string. Parse it
+            // with the same limits as the rest of the archive before use.
+            is String -> parseThemeJson(value).toString()
+            else -> throw IllegalArgumentException("主题参数须为 JSON 对象")
         }
     }
 }
@@ -235,7 +238,24 @@ data class ThemeManifest(
     val schemaVersion: Int = 2,
     val minRuntime: Int = 2,
     val variants: Map<String, String> = emptyMap(),
+    // Empty means an older, undeclared model list. A published “全部” is a snapshot
+    // of specific model IDs, so it never promises support for future instruments.
+    val supportedModels: List<String> = emptyList(),
+    val minAppVersionCode: Int = 1,
+    val minAppVersionName: String = "",
+    val thirdPartyNotices: List<String> = emptyList(),
 ) {
+    fun checkCompatibility(model: String, appVersionCode: Long) {
+        require(schemaVersion in 1..2 && minRuntime in 1..3) { "请升级仪表基座，当前不支持该主题格式" }
+        require(minAppVersionCode in 1..appVersionCode) {
+            val version = minAppVersionName.ifBlank { "内部版本 $minAppVersionCode" }
+            "此主题需要仪表基座 $version 或更高版本"
+        }
+        if (model !in listOf("", "auto", "MULTI_XG10") && supportedModels.isNotEmpty()) {
+            require(model in supportedModels) { "此主题不支持 $model，适用车型为 ${supportedModels.joinToString()}" }
+        }
+    }
+
     fun toJson(): JSONObject =
         JSONObject().apply {
             put("id", id)
@@ -250,31 +270,86 @@ data class ThemeManifest(
             put("minRuntime", minRuntime)
             put("requiredSignals", JSONArray(requiredSignals))
             put("variants", JSONObject(variants))
+            if (supportedModels.isNotEmpty()) put("supportedModels", JSONArray(supportedModels))
+            put("minAppVersionCode", minAppVersionCode)
+            put("minAppVersionName", minAppVersionName)
+            if (thirdPartyNotices.isNotEmpty()) put("thirdPartyNotices", JSONArray(thirdPartyNotices))
         }
 
     companion object {
-        fun fromJson(o: JSONObject): ThemeManifest =
-            ThemeManifest(
+        fun fromJson(o: JSONObject): ThemeManifest {
+            fun strings(key: String, maxCount: Int): List<String> {
+                if (!o.has(key)) return emptyList()
+                val array = o.getJSONArray(key)
+                require(array.length() <= maxCount) { "$key 数量超限" }
+                return List(array.length()) {
+                    requireNotNull(array.get(it) as? String) { "$key 必须是文本列表" }
+                }
+            }
+            fun number(key: String, fallback: Int): Int {
+                if (!o.has(key)) return fallback
+                val n = o.get(key)
+                require(n is Number && n.toString().toIntOrNull() != null) { "$key 必须是整数" }
+                return n.toInt()
+            }
+            val models = strings("supportedModels", 32)
+            val modelKey = Regex("[A-Za-z0-9_-]{1,64}")
+            require(models.distinct().size == models.size && models.all(modelKey::matches)) { "适用车型无效" }
+            val variants = if (o.has("variants")) o.getJSONObject("variants") else JSONObject()
+            require(variants.length() <= 32) { "车型布局过多" }
+            return ThemeManifest(
                 id = o.optString("id", "custom_theme"),
                 name = o.optString("name", "自定义主题"),
                 description = o.optString("description", ""),
                 modelId = o.optString("modelId", "F510S"),
-                width = o.optInt("width", 1280),
-                height = o.optInt("height", 480),
+                width = number("width", 1280),
+                height = number("height", 480),
                 author = o.optString("author", "user"),
                 version = o.optString("version", "1.0.0"),
-                schemaVersion = o.optInt("schemaVersion", 1),
-                minRuntime = o.optInt("minRuntime", 1),
-                requiredSignals =
-                    o.optJSONArray("requiredSignals")
-                        ?.let { a -> List(a.length()) { a.getString(it) } }
-                        .orEmpty(),
-                variants =
-                    o.optJSONObject("variants")
-                        ?.let { v -> v.keys().asSequence().associateWith { v.getString(it) } }
-                        .orEmpty(),
-            )
+                schemaVersion = number("schemaVersion", 1),
+                minRuntime = number("minRuntime", 1),
+                requiredSignals = strings("requiredSignals", 512),
+                variants = variants.keys().asSequence().associateWith { key ->
+                    val path = variants.getString(key)
+                    require(modelKey.matches(key) && path.startsWith("variants/") && path.endsWith(".json")) {
+                        "车型布局引用无效"
+                    }
+                    path
+                },
+                supportedModels = models,
+                minAppVersionCode = number("minAppVersionCode", 1),
+                minAppVersionName = o.optString("minAppVersionName", ""),
+                thirdPartyNotices = strings("thirdPartyNotices", 64),
+            ).also { m ->
+                require(m.minAppVersionCode >= 1 && m.version.length <= 64 && m.minAppVersionName.length <= 64 &&
+                    m.name.length <= 256 && m.author.length <= 256 && m.description.length <= 8192 &&
+                    m.modelId.length <= 64 && m.requiredSignals.all { it.length <= 128 }) { "主题清单信息无效" }
+            }
+        }
     }
+}
+
+/** A store may rename a release but may not expand the package's declared compatibility. */
+internal fun ThemeManifest.catalogueVersion(
+    release: String, models: List<String>, code: Int, displayName: String,
+): ThemeManifest {
+    require(Regex("""(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}""").matches(release)) {
+        "主题版本须为三段数字，如 1.0.0"
+    }
+    require(code > 0 && displayName.length <= 64) { "最低基座版本无效" }
+    val targets = when {
+        supportedModels.isEmpty() -> models
+        models.isEmpty() -> supportedModels
+        else -> supportedModels.filter { it in models }.also {
+            require(it.isNotEmpty()) { "主题包适用车型与仓库记录不符" }
+        }
+    }
+    val merged = copy(
+        version = release, supportedModels = targets,
+        minAppVersionCode = maxOf(minAppVersionCode, code),
+        minAppVersionName = if (code > minAppVersionCode) displayName else minAppVersionName,
+    )
+    return ThemeManifest.fromJson(merged.toJson())
 }
 
 data class ThemePackage(

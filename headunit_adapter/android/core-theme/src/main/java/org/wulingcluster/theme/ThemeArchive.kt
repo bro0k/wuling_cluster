@@ -1,6 +1,7 @@
 package org.wulingcluster.theme
 
 import java.io.*
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -13,14 +14,35 @@ internal fun File.child(path: String): File {
     require(
         path.isNotBlank() &&
             path.length <= 256 &&
-            '\\' !in path &&
-            path.split('/').none { it.isBlank() || it == "." || it == ".." }
+            path.none { it.isISOControl() || it in "\\:*?\"<>|" } &&
+            path.split('/').none { it.isBlank() || it.endsWith('.') || it.endsWith(' ') }
     ) {
         "文件路径无效 $path"
     }
     val result = File(this, path)
     require(result.canonicalFile.toPath().startsWith(canonicalFile.toPath()))
     return result
+}
+
+private fun File.readThemeJson(): JSONObject {
+    // The private project contains a merged layout and manifest. Individual
+    // external documents are capped at 4 MiB in importZip.
+    require(length() <= (12L shl 20)) { "主题文档过大" }
+    val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(readBytes())).toString()
+    return parseThemeJson(text)
+}
+
+/** Limit compressed input as well as the sum of inflated bytes, including USB imports. */
+private class BoundedThemeInput(src: InputStream) : FilterInputStream(src) {
+    private var remaining = 100L shl 20
+    override fun read(): Int = super.read().also { if (it >= 0) consume(1) }
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        super.read(buffer, offset, length).also { if (it > 0) consume(it) }
+
+    private fun consume(size: Int) {
+        remaining -= size
+        require(remaining >= 0) { "主题压缩包超过 100 MiB" }
+    }
 }
 
 internal fun InputStream.copyBounded(file: File, limit: Long): Long {
@@ -71,13 +93,28 @@ fun ThemePackage.assets() = widgets.flatMap { w ->
         .filter { it.kind == "video" }.map { it.asset }
 }.filter { it.isNotBlank() }.distinct()
 
-/** The layout codec stays V2. Mark new effects so older readers cannot silently skip them. */
-private fun ThemePackage.portableManifest(): ThemeManifest {
+/** Feature floors match the repository validator. Check even non-current layouts
+ * so switching vehicles cannot silently drop part of an installed theme. */
+internal fun ThemePackage.portableManifest(): ThemeManifest {
     require(manifest.minRuntime in 1..3) { "不支持主题运行时 ${manifest.minRuntime}" }
-    val needsWallpaper = widgets.any { it.wallpaper != null } || manifest.variants.keys.any { id ->
-        variant(id).widgets.any { it.wallpaper != null }
+    var runtime = maxOf(2, manifest.minRuntime)
+    var advanced = false
+    fun inspectLayout(layout: ThemePackage) {
+        for (widget in layout.widgets) {
+            if (widget.wallpaper != null) runtime = 3
+            if (widget.wallpaper != null || widget.type == WidgetType.INSTRUMENT ||
+                widget.dynamic.isNotBlank() || widget.borderWidth > 0f) advanced = true
+        }
     }
-    return manifest.copy(schemaVersion = 2, minRuntime = if (needsWallpaper) 3 else 2)
+    inspectLayout(this)
+    for (id in manifest.variants.keys) inspectLayout(variant(id))
+    val code = maxOf(manifest.minAppVersionCode, if (advanced) 10002 else 1)
+    return manifest.copy(
+        schemaVersion = 2, minRuntime = runtime, minAppVersionCode = code,
+        minAppVersionName = if (code >= 10000) {
+            "${code / 10000}.${code / 100 % 100}.${code % 100}"
+        } else manifest.minAppVersionName,
+    )
 }
 
 /** Same archive codec for the Android repository and host-side compatibility tests. */
@@ -95,12 +132,12 @@ class ThemeArchive(
 
     fun load(dir: File): ThemePackage {
         val draft = File(dir, "project.json")
-        val doc = if (draft.exists()) JSONObject(draft.readText()) else null
+        val doc = if (draft.exists()) draft.readThemeJson() else null
         val manifest =
             ThemeManifest.fromJson(
-                doc?.getJSONObject("manifest") ?: JSONObject(dir.child("manifest.json").readText())
+                doc?.getJSONObject("manifest") ?: dir.child("manifest.json").readThemeJson()
             )
-        val layout = doc?.getJSONObject("layout") ?: JSONObject(dir.child("layout.json").readText())
+        val layout = doc?.getJSONObject("layout") ?: dir.child("layout.json").readThemeJson()
         require(manifest.id.matches(Regex("[A-Za-z0-9_-]{1,128}"))) { "主题 ID 无效" }
         val pkg =
             ThemePackage(
@@ -172,16 +209,23 @@ class ThemeArchive(
             path.substringAfterLast('.').lowercase() in listOf("ttf", "otf")) ||
             isThemeImage(path) || isWallpaperVideo(path)
 
-    fun importZip(src: InputStream): ThemePackage {
+    fun importZip(src: InputStream): ThemePackage = importZip(src) { it.manifest }
+
+    /** Apply catalogue metadata and display checks in staging, before anything is visible. */
+    internal fun importZip(
+        src: InputStream, requireV2: Boolean = false,
+        prepare: (ThemePackage) -> ThemeManifest,
+    ): ThemePackage {
         val dir = Files.createTempDirectory(root.toPath(), ".import-").toFile()
         try {
-            ZipInputStream(src.buffered()).use { zip ->
+            val members = mutableSetOf<String>()
+            ZipInputStream(BoundedThemeInput(src).buffered()).use { zip ->
                 var remaining = 96L * 1024 * 1024
                 val seen = mutableSetOf<String>()
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val name = entry.name.trimEnd('/')
-                    require(seen.add(name) && seen.size <= 1024) { "压缩包文件过多或文件名重复" }
+                    val name = entry.name.removeSuffix("/")
+                    require(seen.add(name.lowercase()) && seen.size <= 1024) { "压缩包文件过多或文件名重复" }
                     val file = dir.child(name)
                     if (entry.isDirectory) {
                         require(zip.read() == -1)
@@ -196,36 +240,40 @@ class ThemeArchive(
                             file,
                             minOf(remaining, (if (json) 4L else 16L) * 1024 * 1024),
                         )
-                    if (isAsset(name)) inspect(file)
+                    if (name.startsWith("variants/") || isAsset(name)) members.add(name)
+                    if (name == "preview.png") inspect(file)
                 }
             }
             val pkg = load(dir)
+            require(!requireV2 || pkg.manifest.schemaVersion == 2) { "商店仅支持完整的 V2 主题包" }
             require(pkg.manifest.schemaVersion == 2 || pkg.manifest.variants.isEmpty())
-            val files = resources(pkg)
             if (pkg.manifest.schemaVersion == 2) {
-                val index =
-                    JSONObject(dir.child("resources.json").readText()).getJSONArray("resources")
-                val expected =
-                    (0 until index.length()).associate {
-                        val r = index.getJSONObject(it)
-                        require(r.getString("id") == r.getString("path"))
-                        r.getString("path") to r.getString("sha256")
-                    }
-                require(
-                    expected.size == index.length() &&
-                        files.all { (path, file) -> expected[path] == file.digest() }
-                ) {
-                    "资源清单缺失或内容不符"
+                val index = dir.child("resources.json").readThemeJson().getJSONArray("resources")
+                val expected = members.toMutableSet()
+                require(expected.size == index.length()) { "资源清单与实际素材不符" }
+                for (i in 0 until index.length()) {
+                    val r = index.getJSONObject(i)
+                    val path = r.getString("path")
+                    val file = dir.child(path)
+                    require(expected.remove(path) && r.getString("id") == path &&
+                        (!r.has("size") || r.getLong("size") == file.length()) &&
+                        r.getString("sha256") == file.digest()) { "资源清单缺失或内容不符" }
                 }
             }
+            // Only probe indexed media after the entire resource table is verified.
+            val files = resources(pkg)
+            if (pkg.manifest.schemaVersion == 1) {
+                // Older unindexed archives occasionally bundled unused artwork.
+                for (extra in members - files.keys) check(dir.child(extra).delete())
+            } else require(files.keys == members) { "主题含未引用的素材" }
             val reservedIds = BuiltInPresets.reservedIds
             val id =
                 pkg.manifest.id.takeUnless {
                     root.child(it).exists() || it.startsWith("preset_") || it in reservedIds
                 } ?: newThemeId()
             val dest = root.child(id)
-            val prepared =
-                pkg.copy(manifest = pkg.portableManifest().copy(id = id))
+            val portable = pkg.copy(manifest = pkg.portableManifest())
+            val prepared = pkg.copy(manifest = prepare(portable).copy(id = id, builtIn = false))
             val doc =
                 JSONObject()
                     .put("manifest", prepared.manifest.toJson())
@@ -242,7 +290,9 @@ class ThemeArchive(
         val base = File(pkg.rootDirPath)
         val files = linkedMapOf<String, File>()
         fun add(layout: ThemePackage) {
-            checkResources(layout)
+            checkResources(layout) { file ->
+                if (file.relativeTo(base).invariantSeparatorsPath !in files) inspect(file)
+            }
             layout.assets().forEach { files[it] = base.child(it) }
         }
         add(pkg)
@@ -302,7 +352,7 @@ class ThemeArchive(
 
 fun ThemePackage.variant(id: String): ThemePackage {
     val file = manifest.variants[id] ?: return this
-    val layout = JSONObject(File(rootDirPath).child(file).readText())
+    val layout = File(rootDirPath).child(file).readThemeJson()
     return copy(
             manifest =
                 manifest.copy(

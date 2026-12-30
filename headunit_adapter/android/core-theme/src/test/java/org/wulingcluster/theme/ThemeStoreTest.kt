@@ -1,0 +1,117 @@
+package org.wulingcluster.theme
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ThemeStoreTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val speed = ThemeWidget("speed", "车速", WidgetType.TEXT, 10, 30, 220, 120,
+        binding = "speed_kmh", topSafety = true)
+    private val base = ThemePackage(ThemeManifest("aurora", "极光"), listOf(speed))
+
+    private fun zip(pkg: ThemePackage) = ByteArrayOutputStream().also {
+        ThemeArchive(tmp.newFolder()).exportZip(pkg, it)
+    }.toByteArray().inputStream()
+
+    @Test fun declaredCompatibilityPersistsAcrossImportsAndIdCollisions() {
+        val all = listOf("F510S", "F510C", "F410S")
+        val m = base.manifest.copy(
+            version = "1.2.3", supportedModels = all, minAppVersionCode = 10300,
+            minAppVersionName = "1.3.0", thirdPartyNotices = listOf("示例字体许可"),
+        )
+        val archive = ThemeArchive(tmp.newFolder())
+        val first = archive.importZip(zip(base.copy(manifest = m)))
+        val copy = archive.importZip(zip(first))
+        assertNotEquals(first.manifest.id, copy.manifest.id)
+        assertEquals(m, archive.load(File(copy.rootDirPath)).manifest.copy(id = m.id))
+        for (model in all + "MULTI_XG10") m.checkCompatibility(model, 10300)
+        assertThrows(IllegalArgumentException::class.java) { m.checkCompatibility("F510S", 10299) }
+        assertThrows(IllegalArgumentException::class.java) { m.checkCompatibility("FUTURE", 10300) }
+    }
+
+    @Test fun legacyAndAdvancedFeaturesGetAppropriateVersionFloors() {
+        val legacy = ThemeManifest.fromJson(parseThemeJson("""{"id":"example","name":"示例"}"""))
+        assertTrue(legacy.supportedModels.isEmpty())
+        legacy.checkCompatibility("F410S", 1)
+        assertEquals(1, base.portableManifest().minAppVersionCode)
+        val variantsDir = tmp.newFolder()
+        val file = File(variantsDir, "variants/s.json")
+        file.parentFile!!.mkdirs()
+        val wallpaper = Wallpaper(listOf(WallpaperRule(style = WallpaperStyle(kind = "solid"))))
+        val bg = ThemeWidget("background", "背景", WidgetType.BACKGROUND, 0, 0, 1280, 480, wallpaper = wallpaper)
+        file.writeText(base.copy(widgets = listOf(bg, speed)).toLayoutJson()
+            .put("width",1280).put("height",480).toString())
+        val pkg = base.copy(
+            rootDirPath = variantsDir.absolutePath,
+            manifest = base.manifest.copy(variants = mapOf("F510S" to "variants/s.json")),
+        )
+        val expected = pkg.manifest.copy(minRuntime = 3, minAppVersionCode = 10002, minAppVersionName = "1.0.2")
+        assertEquals(expected, ThemeArchive(tmp.newFolder()).importZip(zip(pkg)).manifest)
+        for (widget in listOf(
+            bg.copy(wallpaper = null, dynamic = DYNAMIC_COVER_AMBIENT),
+            bg.copy(wallpaper = null, borderWidth = 1f),
+            ClusterComponent.CAR.create("car", 1280, 480),
+        )) {
+            val manifest = base.copy(widgets = listOf(widget, speed)).portableManifest()
+            assertEquals(10002, manifest.minAppVersionCode)
+            assertEquals(2, manifest.minRuntime)
+        }
+    }
+
+    @Test fun storeNeverRelaxesAnArchivesRequirements() {
+        val minimum = base.manifest.copy(
+            minAppVersionCode = 20000, minAppVersionName = "2.0.0",
+            supportedModels = listOf("F510C", "F510S"),
+        )
+        val merged = minimum.catalogueVersion("2.1.0",listOf("F510C", "F410S"), 1, "")
+        assertEquals("2.1.0", merged.version)
+        assertEquals(listOf("F510C"), merged.supportedModels)
+        assertEquals(20000, merged.minAppVersionCode)
+        assertEquals("2.0.0", merged.minAppVersionName)
+        assertThrows(IllegalArgumentException::class.java) {
+            minimum.catalogueVersion("1.0.0", listOf("F410S"), 1, "")
+        }
+    }
+
+    @Test fun opaqueNightCoverRequiresAnotherUnobscuredSpeedDisplay() {
+        val profile = TargetProfile("F510S", 1280, 480, listOf(0), emptyMap())
+        val cover = ThemeWidget("cover", "色块", WidgetType.BACKGROUND, 0, 0, 480, 200,
+            topSafety = true, cornerRadius = 0f, condition = "night")
+        val invalid = base.copy(widgets = listOf(speed, cover))
+        assertEquals(listOf("夜间车速被完全遮挡"), invalid.scene.problems(profile))
+        val visible = invalid.copy(widgets = invalid.widgets + speed.copy(id = "second", x = 560))
+        assertTrue(visible.scene.problems(profile).isEmpty())
+    }
+
+    @Test fun cancelledInstallLeavesLocalLibraryIntact() {
+        val root = tmp.newFolder()
+        val archive = ThemeArchive(root)
+        val installed = archive.importZip(zip(base))
+        assertThrows(IllegalArgumentException::class.java) {
+            archive.importZip(zip(base), requireV2 = true) {
+                val updated = it.manifest.catalogueVersion("1.3.0",listOf("F510C"), 10003, "1.0.3")
+                updated.checkCompatibility("F510S", 10003)
+                updated
+            }
+        }
+        assertEquals(listOf(installed.manifest.id), root.list()!!.toList())
+        assertEquals(installed, archive.load(File(installed.rootDirPath)))
+    }
+
+    @Test fun packagedThemesRemainPortable() {
+        val dir = File("../app/src/main/assets/builtin_themes")
+        val archive = ThemeArchive(tmp.newFolder())
+        for (id in BuiltInPresets.BUNDLED_THEME_IDS) {
+            val original = archive.load(File(dir,id))
+            val restored = archive.importZip(zip(original))
+            assertNotEquals(id, restored.manifest.id)
+            assertEquals(original.widgets, restored.widgets)
+            assertEquals(original.assets(), restored.assets())
+            assertEquals(10002, restored.manifest.minAppVersionCode)
+        }
+    }
+}

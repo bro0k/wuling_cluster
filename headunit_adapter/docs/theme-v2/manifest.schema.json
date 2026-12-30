@@ -54,6 +54,32 @@
         "type": "string",
         "pattern": "^variants/.+[.]json$"
       }
+    },
+    "supportedModels": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,64}$"
+      },
+      "description": "发布时填写明确的车型 ID 列表。缺省或空列表表示旧包未声明。"
+    },
+    "minAppVersionCode": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "minAppVersionName": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "thirdPartyNotices": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

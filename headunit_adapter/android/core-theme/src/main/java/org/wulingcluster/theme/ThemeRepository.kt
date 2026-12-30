@@ -10,6 +10,7 @@ import org.wulingcluster.sdk.L31Constants
 import org.wulingcluster.sdk.StandardVehicleState
 
 class ThemeRepository(context: Context, private val target: TargetProfile? = null) {
+    private val appVersion = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     private val bakeDir = File(context.cacheDir, "theme-bakes")
     private val root = File(context.filesDir, "themes")
     private val archive = ThemeArchive(root, ::inspect, ::imageSize) { WallpaperVideo.inspect(it).durationMs }
@@ -139,6 +140,11 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
                 opt.outWidth.toLong() * opt.outHeight <= 8_388_608 && opt.outMimeType in listOf("image/png","image/jpeg","image/webp")) {
                 "图片无效或超过 800 万像素"
             }
+            val extension = file.extension.lowercase()
+            if (extension in themeImageExtensions) {
+                val format = if (extension == "jpg") "jpeg" else extension
+                require(opt.outMimeType == "image/$format") { "图片类型与扩展名不一致" }
+            }
             val width = opt.outWidth
             val height = opt.outHeight
             opt.inJustDecodeBounds = false
@@ -251,6 +257,24 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
 
     @Synchronized fun importThemeZip(input: InputStream) = archive.importZip(input).also(::prewarm)
 
+    /** An untrusted catalogue may narrow the package constraints, but can never relax them. */
+    @Synchronized
+    fun importFromStore(
+        input: InputStream,
+        version: String,
+        models: List<String>,
+        minAppVersionCode: Int,
+        minAppVersionName: String,
+        model: String,
+    ): ThemePackage = archive.importZip(input, requireV2 = true) { pkg ->
+        val manifest = pkg.manifest.catalogueVersion(version, models, minAppVersionCode, minAppVersionName)
+        manifest.checkCompatibility(model, appVersion)
+        val staged = pkg.copy(manifest = manifest)
+        checkCompatibility(staged)
+        validateLayouts(staged)
+        manifest
+    }.also(::prewarm)
+
     /** Incomplete drafts and variants for a different vehicle remain editable. */
     fun prewarm(pkg: ThemePackage) {
         val profile = target ?: return
@@ -274,7 +298,12 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
         return ThemeCompiler.compile(pkg,images,cache)
     }
 
+    fun checkCompatibility(pkg: ThemePackage) {
+        pkg.manifest.checkCompatibility(target?.id.orEmpty(), appVersion)
+    }
+
     fun check(pkg: ThemePackage) {
+        checkCompatibility(pkg)
         pkg.baked = compile(pkg, inspectAssets(pkg))
     }
 
@@ -312,20 +341,76 @@ class ThemeRepository(context: Context, private val target: TargetProfile? = nul
         }
     }
 
-    private fun writePackage(pkg: ThemePackage, outputFile: File) {
+    fun storeManifest(id: String) = getTheme(id).editable().portableManifest()
+
+    private fun validateLayouts(pkg: ThemePackage) {
+        // Publishing for a different instrument is allowed. Check the base even
+        // when there is an exact variant for the currently selected instrument.
+        val profile = target ?: TargetProfile(
+            "MULTI_XG10", 1280, 480, listOf(0, 1, 2, 4, 5),
+            F510sSafetyOverlayRenderer.F510S_SAFETY_SLOTS.associate { it.key to it.key },
+        )
+        val common = pkg.copy(manifest = pkg.manifest.copy(variants = emptyMap()))
+        common.forDisplay(profile)
+        for (model in pkg.manifest.variants.keys) pkg.forDisplay(profile.copy(id = model))
+    }
+
+    /** Publish a copy. Neither catalogue fields nor simulated data touch the user's project. */
+    @Synchronized
+    fun exportForStore(id: String, outputFile: File, manifest: ThemeManifest): Pair<ByteArray, ByteArray> {
+        val source = getTheme(id).editable()
+        val actual = source.portableManifest()
+        require(manifest.name.isNotBlank() && manifest.author.isNotBlank()) { "请填写名称和作者" }
+        require(manifest.supportedModels.isNotEmpty()) { "请至少选择一个车型" }
+        val published = actual.copy(
+            id = if (actual.builtIn) newThemeId() else actual.id,
+            name = manifest.name.trim(), author = manifest.author.trim(),
+            description = manifest.description.trim(), builtIn = false,
+            modelId = manifest.supportedModels.singleOrNull() ?: "MULTI_XG10",
+            // The author may change the target list when publishing an edited project.
+            supportedModels = emptyList(),
+        ).catalogueVersion(manifest.version, manifest.supportedModels, actual.minAppVersionCode, actual.minAppVersionName)
+        published.checkCompatibility("", appVersion)
+        val copy = source.copy(manifest = published)
+        validateLayouts(copy)
+        val sample = copy.variant(published.supportedModels.first())
+        val day = renderPreview(sample, dark = false, width = 1280)
+        val night = renderPreview(sample, dark = true, width = 1280)
+        writePackage(copy, outputFile, day)
+        return day to night
+    }
+
+    private fun renderPreview(pkg: ThemePackage, dark: Boolean, width: Int): ByteArray {
         val bytes = ByteArrayOutputStream()
-        val bmp = Bitmap.createBitmap(480, (480L * pkg.manifest.height / pkg.manifest.width).toInt().coerceIn(1,480), Bitmap.Config.ARGB_8888)
+        val height = (width.toLong() * pkg.manifest.height / pkg.manifest.width).toInt().coerceIn(1,480)
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val renderer = ThemeCanvasRenderer()
+        val priorMedia = ThemeMediaState.current
         try {
-            renderer.preview(Canvas(bmp), pkg, StandardVehicleState(speedKmh = 86, powertrainCode = 1))
+            // Previews may run on a recycled IO thread. Never publish the last track or cover.
+            ThemeMediaState.reset()
+            val sample = StandardVehicleState(
+                modelId = pkg.manifest.supportedModels.firstOrNull() ?: pkg.manifest.modelId,
+                speedKmh = 86, powertrainCode = 1, themeDark = dark, gear = "D",
+                clockText = if (dark) "20:18" else "09:21", powerPct = 32, odoKm = 12648, tripKm = 34.2,
+            )
+            renderer.preview(Canvas(bmp), pkg, sample)
             check(bmp.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+            return bytes.toByteArray()
         } finally {
+            ThemeMediaState.current = priorMedia
             renderer.clearCache()
             bmp.recycle()
         }
+    }
+
+    private fun writePackage(
+        pkg: ThemePackage, outputFile: File,
+        preview: ByteArray = renderPreview(pkg, dark = true, width = 480),
+    ) {
         val tmp = File.createTempFile("export", ".tmp", outputFile.parentFile)
         try {
-            archive.exportZip(pkg, tmp.outputStream(), bytes.toByteArray())
+            tmp.outputStream().use { archive.exportZip(pkg, it, preview) }
             Files.move(tmp.toPath(),outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally { tmp.delete() }
     }

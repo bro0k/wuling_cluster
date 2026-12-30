@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library instrumentation has no application version of its own. Exercise the current hub's compatibility level. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:versionCode="10003"
+    android:versionName="1.0.3" />

@@ -25,11 +25,11 @@ val configuredNdkVersion =
 
 val configuredVersionName =
     providers.gradleProperty("clusterVersionName").orNull?.trim()?.takeIf { it.isNotEmpty() }
-        ?: "1.0.0"
+        ?: "1.0.3"
 
 val configuredVersionCode =
     providers.gradleProperty("clusterVersionCode").orNull?.trim()?.toIntOrNull()
-        ?: 1
+        ?: 10003
 
 val releaseStoreFilePath = System.getenv("RELEASE_STORE_FILE")?.trim().orEmpty()
 val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD").orEmpty()
@@ -69,7 +69,11 @@ android {
         }
     }
 
+    // Optional, isolated store UI tests alongside an installed head unit service.
     buildTypes {
+        getByName("debug") {
+            if (providers.gradleProperty("storeSandbox").isPresent) applicationIdSuffix = ".storetest"
+        }
         getByName("release") {
             isDebuggable = false
             isMinifyEnabled = false

@@ -48,6 +48,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import org.wulingcluster.hub.ClusterHubRuntime as Hub
 import org.wulingcluster.hub.R
+import org.wulingcluster.hub.store.StoreRepository
 import org.wulingcluster.hub.AssetClusterIconProvider
 import org.wulingcluster.hub.NavPreview
 import org.wulingcluster.hub.music.online.OnlineMusicPhase
@@ -225,31 +226,60 @@ fun HubRootShell() {
             else startEditor(pkg, true, variants[index - 1])
         }
     }
-    BackHandler(route != "home") { if (!waiting) route = "home" }
+    var sourceTab by rememberSaveable { mutableStateOf(false) }
+    var publishFrom by rememberSaveable { mutableStateOf("library") }
+    fun navigate(next: String) {
+        if (waiting || next == route) return
+        sourceTab = false
+        route = next
+    }
+    fun sourceSettings() {
+        sourceTab = true
+        route = "settings"
+    }
+    fun publish(id: String) {
+        publishFrom = route
+        project = id
+        route = "publish"
+    }
+    BackHandler(route != "home") {
+        navigate(when (route) {
+            "publish" -> publishFrom
+            "studio" -> "library"
+            else -> "home"
+        })
+    }
     Box(
         Modifier.fillMaxSize()
             .background(BizColors.Bg)
             .padding(start = Hub.platform.leftOverlayDp.dp, top = top.dp)
             .imePadding()
     ) {
-        when (route) {
-            "home" ->
-                OverviewScreen({ route = "library" }, { route = "settings" }) { open(it, false) }
-            "library" -> ThemeLibrary({ route = "home" }, ::open)
-            "studio" -> {
-                val list by Hub.themes.collectWhileStarted()
-                val initial = list.find { it.manifest.id == project }
-                if (initial != null && !repo.protected(project))
-                    key(project) {
-                        ThemeStudioScreen(initial, { route = "library" }, { route = "home" })
-                    }
-                else LaunchedEffect(project) { route = "library" }
+        Column(Modifier.fillMaxSize()) {
+            if (route !in listOf("studio", "publish", "home")) {
+                MainNavigation(route, ::navigate)
             }
-            else ->
-                SettingsHub({ route = "home" }, top) {
+            when (route) {
+                "home" -> OverviewScreen(::navigate) { open(it, false) }
+                "library" -> ThemeLibrary(::open, ::publish)
+                "store" -> ThemeStoreScreen(::sourceSettings, { navigate("library") }, ::publish)
+                "publish" -> key(project) {
+                    PublishThemeScreen(project, { navigate(publishFrom) }, ::sourceSettings) { navigate("store") }
+                }
+                "studio" -> {
+                    val list by Hub.themes.collectWhileStarted()
+                    val initial = list.find { it.manifest.id == project }
+                    if (initial != null && !repo.protected(project))
+                        key(project) {
+                            ThemeStudioScreen(initial, { navigate("library") }, { navigate("home") })
+                        }
+                    else LaunchedEffect(project) { navigate("library") }
+                }
+                else -> SettingsHub(sourceTab, { navigate("store") }, top) {
                     top = it
                     prefs.edit().putInt("top", it).apply()
                 }
+            }
         }
         if (waiting) CircularProgressIndicator(Modifier.align(Alignment.Center))
     }
@@ -399,9 +429,38 @@ private fun OverviewFps() {
 }
 
 @Composable
+private fun MainNavigation(
+    current: String,
+    navigate: (String) -> Unit,
+    controls: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().background(BizColors.Rail).padding(22.dp, 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_logo_mark),
+            contentDescription = "五菱仪表基座",
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)),
+        )
+        listOf("home" to "首页", "library" to "我的主题", "store" to "仪表商店", "settings" to "设置")
+            .forEach { (route, label) ->
+                Action(label, selected = current == route) { navigate(route) }
+            }
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = controls,
+        )
+    }
+    HorizontalDivider(color = BizColors.Border)
+}
+
+@Composable
 private fun OverviewScreen(
-    library: () -> Unit,
-    settings: () -> Unit,
+    navigate: (String) -> Unit,
     edit: (ThemePackage) -> Unit,
 ) {
     val active by Hub.activeTheme.collectWhileStarted()
@@ -460,19 +519,8 @@ private fun OverviewScreen(
             else -> "原车仪表"
         }
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().background(BizColors.Rail).padding(22.dp, 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_logo_mark),
-                contentDescription = "五菱仪表基座",
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp)),
-            )
-            Title(link.deviceInfo.displayName, Modifier.weight(1f))
+        MainNavigation("home", navigate) {
+            Text(link.deviceInfo.displayName, color = BizColors.TextSecondary, maxLines = 1)
             CompactChip("官方导航 · 矢量仪表", selected = isNavVector) {
                 scope.launch {
                     val err = withContext(Dispatchers.IO) {
@@ -488,7 +536,6 @@ private fun OverviewScreen(
                 Hub.setFullWidthNavPreview(!fullWidthNavPreview)
             }
             Text(status, color = BizColors.Accent, maxLines = 1)
-            Action("设置", click = settings)
         }
         if (fullWidthNavPreview) {
             FullWidthNavPreviewContent(
@@ -532,7 +579,7 @@ private fun OverviewScreen(
                     Title(active?.manifest?.name ?: "等待载入")
                 }
                 Action("编辑主题") { active?.let(edit) }
-                Action("更换主题", primary = true, click = library)
+                Action("更换主题", primary = true) { navigate("library") }
             }
             BizCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -1130,7 +1177,8 @@ internal fun ThemeImage(
 }
 
 @Composable
-private fun ThemeLibrary(back: () -> Unit, open: (ThemePackage, Boolean) -> Unit) {
+private fun ThemeLibrary(open: (ThemePackage, Boolean) -> Unit, publish: (String) -> Unit) {
+    val store = StoreRepository.get(LocalContext.current)
     val themes by Hub.themes.collectWhileStarted()
     val previous by Hub.previousThemeId.collectWhileStarted()
     val active by Hub.activeTheme.collectWhileStarted()
@@ -1171,8 +1219,7 @@ private fun ThemeLibrary(back: () -> Unit, open: (ThemePackage, Boolean) -> Unit
         }
     Column {
         Bar {
-            Action("‹ 首页", click = back)
-            Title("我的主题")
+            Title("本地主题 · ${themes.size}")
             Action("＋ 空白主题", primary = true) {
                 val p = Hub.platform.profile
                 open(
@@ -1224,7 +1271,24 @@ private fun ThemeLibrary(back: () -> Unit, open: (ThemePackage, Boolean) -> Unit
                                 .aspectRatio(8f / 3)
                                 .clickable { chosen = pkg },
                         )
-                        Title(m.name)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Title(m.name, Modifier.weight(1f))
+                            BizPill("v${m.version}", fg = BizColors.Accent)
+                        }
+                        val origin = remember(pkg) { store.origin(m.id) }
+                        Text(
+                            "${m.author}  ·  ${m.modelSummary()}",
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = BizColors.TextSecondary,
+                        )
+                        if (origin != null) {
+                            val host = android.net.Uri.parse(origin.source).host.orEmpty()
+                            Text(
+                                (if (origin.uploaded) "上次投稿" else "下载自") + "  $host  ·  v${origin.version}",
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontSize = 14.sp, color = BizColors.Accent,
+                            )
+                        }
                         Text(
                             (if (using) "使用中" else if (m.builtIn) "模板" else "我的主题") +
                                 "   ·   ${m.width} × ${m.height}   ·   ${pkg.widgets.size} 节点",
@@ -1259,6 +1323,7 @@ private fun ThemeLibrary(back: () -> Unit, open: (ThemePackage, Boolean) -> Unit
                 job {
                     if (action == "删除") {
                         check(repo.deleteTheme(id))
+                        store.forgetLocal(id)
                         Hub.refreshThemes()
                         "已删除"
                     } else {
@@ -1268,8 +1333,16 @@ private fun ThemeLibrary(back: () -> Unit, open: (ThemePackage, Boolean) -> Unit
                 }
             }
         } else
-            StudioDialog(pkg.manifest.name, { chosen = null }) {
-                ThemeImage(pkg, sample, Modifier.fillMaxWidth().aspectRatio(8f / 3))
+            StudioDialog(pkg.manifest.name + "  ·  v" + pkg.manifest.version, { chosen = null }) {
+                val m = pkg.manifest
+                val minimum = m.minAppVersionName.ifBlank {
+                    if (m.minAppVersionCode > 1) "#${m.minAppVersionCode}" else "未指定"
+                }
+                Text(
+                    "${m.author}  ·  ${m.modelSummary()}  ·  格式 V${m.schemaVersion}  ·  运行时 ${m.minRuntime}  ·  最低基座 $minimum",
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = BizColors.TextSecondary,
+                )
+                ThemeImage(pkg, sample, Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(8f / 3))
                 Bar {
                     Action("应用", primary = true, enabled = active?.manifest?.id != id) {
                         confirm = "应用"
@@ -1279,6 +1352,10 @@ private fun ThemeLibrary(back: () -> Unit, open: (ThemePackage, Boolean) -> Unit
                         open(pkg, true)
                     }
                     Action("性能检查") { inspecting = true }
+                    Action("上传云端", selected = true) {
+                        chosen = null
+                        publish(id)
+                    }
                     Action("导出") { job { "已导出 · ${Hub.exportThemeToExternal(id).absolutePath}" } }
                     if (pkg.widgets.any { it.wallpaper != null } || pkg.manifest.variants.isNotEmpty()) {
                         Action("导出静态兼容版") {
@@ -1291,9 +1368,18 @@ private fun ThemeLibrary(back: () -> Unit, open: (ThemePackage, Boolean) -> Unit
     }
 }
 
+private fun ThemeManifest.modelSummary(): String {
+    val models = supportedModels.ifEmpty { listOf(modelId) + variants.keys }
+    if (supportedModels.toSet() == storeModels.keys) return "全部车型"
+    val names = models.distinct().joinToString(" / ") {
+        storeModels[it] ?: if (it == "MULTI_XG10") "通用" else it
+    }
+    return if (supportedModels.isEmpty()) "$names 布局" else names
+}
+
 @Composable
-private fun SettingsHub(back: () -> Unit, top: Int, onTop: (Int) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+private fun SettingsHub(showSource: Boolean, openStore: () -> Unit, top: Int, onTop: (Int) -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(if (showSource) 2 else 0) }
     val startOnBoot by Hub.startOnBoot.collectWhileStarted()
     val persist by Hub.persistEnabled.collectWhileStarted()
     val splash by Hub.restoreSplash.collectWhileStarted()
@@ -1303,16 +1389,16 @@ private fun SettingsHub(back: () -> Unit, top: Int, onTop: (Int) -> Unit) {
     val aboveNormal by Hub.widgetsAboveVideo.collectWhileStarted()
     Column {
         Bar {
-            Action("‹ 首页", click = back)
-            listOf("关于", "显示偏好", "外部应用", "车况数据", "连接诊断").forEachIndexed { i, name ->
+            listOf("关于", "显示偏好", "仪表源", "外部应用", "车况数据", "连接诊断").forEachIndexed { i, name ->
                 Action(name, selected = i == tab) { tab = i }
             }
         }
         when (tab) {
             0 -> AboutEcosystemScreen()
-            2 -> VideoLayersScreen()
-            3 -> DataBusScreen()
-            4 -> SettingsScreen()
+            2 -> StoreSourceSettings(openStore)
+            3 -> VideoLayersScreen()
+            4 -> DataBusScreen()
+            5 -> SettingsScreen()
             else ->
                 Column(
                     Modifier.padding(24.dp).verticalScroll(rememberScrollState()),

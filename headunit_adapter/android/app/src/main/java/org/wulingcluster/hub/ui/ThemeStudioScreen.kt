@@ -150,7 +150,7 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Action("✎  " + s.doc.manifest.name, modifier = Modifier.weight(1f, fill = false)) {
+                Action("✎  " + s.doc.manifest.name + "   v" + s.doc.manifest.version, modifier = Modifier.weight(1f, fill = false)) {
                     s.popup = "rename"
                 }
                 Text(
@@ -240,9 +240,9 @@ fun ThemeStudioScreen(initial: ThemePackage, back: () -> Unit, applied: () -> Un
     val pages = Hub.platform.profile.pages
     when (val key = s.popup) {
         "rename" ->
-            TextEntry("主题名称", s.doc.manifest.name, ::close) {
-                if (it.isNotBlank())
-                    s.change(s.doc.copy(manifest = s.doc.manifest.copy(name = it.take(80))))
+            ThemeMetadataEditor(s.doc.manifest, ::close) {
+                s.change(s.doc.copy(manifest = it))
+                close()
             }
         "lampView" ->
             StudioDialog("灯位显示 · 仅编辑画布", ::close) {
@@ -769,5 +769,44 @@ private fun StudioCanvas(s: StudioState, modifier: Modifier) {
                     }
                     .padding(6.dp),
         )
+    }
+}
+
+@Composable
+private fun ThemeMetadataEditor(m: ThemeManifest, close: () -> Unit, save: (ThemeManifest) -> Unit) {
+    var name by remember { mutableStateOf(m.name) }
+    var author by remember { mutableStateOf(m.author) }
+    var version by remember { mutableStateOf(m.version) }
+    var models by remember { mutableStateOf(m.supportedModels.toSet()) }
+    val validVersion = workVersion.matches(version)
+    StudioDialog("主题信息", close) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth(),
+                label = { Text("主题名称") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(author, { author = it.take(64) }, Modifier.weight(1f),
+                    label = { Text("作者") }, singleLine = true)
+                OutlinedTextField(version, { version = it.trim().take(14) }, Modifier.weight(1f),
+                    label = { Text("主题版本（例如 1.2.0）") }, singleLine = true, isError = !validVersion)
+            }
+            Text("适用车型", color = BizColors.TextSecondary)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("未声明", selected = models.isEmpty()) { models = emptySet() }
+                Action("全部车型", selected = models == storeModels.keys) { models = storeModels.keys.toSet() }
+                for ((id, title) in storeModels) {
+                    Action(title, selected = id in models) {
+                        models = if (id in models) models - id else models + id
+                    }
+                }
+            }
+            Text("请选择验证过的车型。更改适用范围不会删除独立布局。", color = BizColors.TextSecondary)
+            Action("保存信息", primary = true, enabled = name.isNotBlank() && validVersion) {
+                save(m.copy(name = name.trim(), author = author.trim(), version = version,
+                    supportedModels = models.toList()))
+            }
+        }
     }
 }

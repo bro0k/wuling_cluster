@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """可选的离线 Android 渲染测试。仅使用受信任的已编译工程和本地依赖。"""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -133,6 +134,9 @@ def render(args):
     subprocess.run([sys.executable, "-B", "-X", "utf8", str(HERE / "wctheme.py"), "check", str(archive)], check=True)
     android = location(args.android_root, "--android-root")
     apk = need_file(android / "app/build/outputs/apk/debug/app-debug.apk")
+    metadata = json.loads(need_file(apk.with_name("output-metadata.json")).read_text(encoding="utf-8"))
+    version = next((e.get("versionCode") for e in metadata["elements"] if e["outputFile"] == apk.name), None)
+    require(type(version) is int and version > 0, "无法确认 debug APK 的版本号")
     classes = [android / mod / "build/tmp/kotlin-classes/debug" for mod in MODULES]
     for folder in classes:
         require(folder.is_dir() and any(folder.rglob("*.class")), f"缺少 debug 编译结果 {folder}")
@@ -147,8 +151,9 @@ def render(args):
     lib, stdlib = kotlin(args)
     deps = location(args.deps, "--deps")
     need_file(deps / ANDROID_ALL)
-    for jar in ("robolectric-4.12.2", "junit-4.13.2", "monitor-1.6.1", "espresso-idling-resource-3.5.1"):
-        need_file(deps / "lib" / (jar + ".jar"))
+    for jars in (("robolectric-4.12.2", "robolectric-4.13"), ("junit-4.13.2",),
+                 ("monitor-1.6.1", "monitor-1.7.1"), ("espresso-idling-resource-3.5.1", "espresso-idling-resource-3.6.1")):
+        require(any((deps / "lib" / (jar + ".jar")).is_file() for jar in jars), f"缺少依赖 {' 或 '.join(jars)}")
 
     kotlin_cp = classpath(stdlib, *classes, android_jar)
     tmp_root = work_root(out, args.temp_root)
@@ -172,10 +177,17 @@ def render(args):
                             "-d", compiled, "-cp", runtime_cp, HERE / "render/ImportSmoke.java"],
                            cwd=stage, check=True)
             subprocess.run([*jvm, f"-DthemeZip={preview_archive}", f"-Dshots={shots}", f"-Dapk={apk}",
+                            f"-DappVersionCode={version}",
                             f"-Dicons={res / 'assets/f510s_icons'}", "-Drobolectric.offline=true",
                             f"-Drobolectric.dependency.dir={deps}", "-Xmx1536m", "-cp", runtime_cp,
                             "org.junit.runner.JUnitCore", "local.ImportSmoke"], cwd=stage, check=True)
             roundtrip = need_file(shots / "roundtrip.wctheme.zip")
+            with zipfile.ZipFile(roundtrip) as archive_out:
+                declared = json.loads(archive_out.read("manifest.json")).get("supportedModels")
+            import wctheme
+            models = [m for m in (declared or ("F510C", "F510S", "F410S"))
+                      if m in wctheme.TARGETS and m != "MULTI_XG10"]
+            require(models, "主题没有可预览的车型")
             if posters:
                 roundtrip.rename(shots / "poster-only-roundtrip.wctheme.zip")
             frames = list(shots.glob("*.png"))
@@ -184,9 +196,9 @@ def render(args):
             scenes.extend(f"target-{n}" for n in range(1, 8))
             import theme_check
             scenes.extend(f"p{n}" for n in theme_check.CAT["pages"])
-            missing = [f"{model}-{scene}.png" for model in ("F510C", "F510S", "F410S") for scene in scenes
+            missing = [f"{model}-{scene}.png" for model in models for scene in scenes
                        if not (shots / f"{model}-{scene}.png").is_file()]
-            require(not missing, f"三车型截图缺失 {missing}")
+            require(not missing, f"车型截图缺失 {missing}")
             for item in shots.iterdir():
                 shutil.move(str(item), str(out / item.name))
     except BaseException:

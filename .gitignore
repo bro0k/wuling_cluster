@@ -39,3 +39,9 @@ __pycache__/
 .venv/
 *.log
 .DS_Store
+
+# 本地主题源服务及部署归档不随车机工程分发
+/theme_repository/
+/wuling_theme_repository/
+theme_repository*.tar*
+wuling_theme_repository*.tar*

@@ -184,6 +184,15 @@ object SceneFormat {
     private val metadata =
         listOf("id", "label", "parentId", "locked", "visible", "topSafety", "zIndex")
     private val geometry = listOf("x", "y", "width", "height", "anchor")
+    private val drawingProperties = setOf(
+        "type", "format", "assetDark", "assetLight", "fontPath", "fontSize", "bold", "align",
+        "colorDark", "colorLight", "accentColor", "lampKey", "blinkMs", "slotName", "cornerRadius",
+        "opacity", "imageFit", "min", "max", "arcStart", "arcSweep", "stroke", "reverse", "precision",
+        "overflow", "component", "modeTint", "visual", "params", "dynamic", "borderColorDark",
+        "borderColorLight", "borderOpacity", "borderWidth", "wallpaper",
+    )
+    private val bindingProperties = setOf("type", "source")
+    private val visibilityProperties = setOf("type", "condition", "page")
 
     fun encode(node: ThemeWidget): JSONObject {
         val body = node.toJson()
@@ -215,11 +224,18 @@ object SceneFormat {
         val t = obj.getJSONObject("transform")
         geometry.forEach { flat.put(it, t.opt(it) ?: 0) }
         val components = obj.getJSONArray("components")
+        require(components.length() in 1..3) { "节点须有一个绘制组件，至多一个数据源和一个显示条件" }
         val seen = mutableSetOf<String>()
         for (i in 0 until components.length()) {
             val c = components.getJSONObject(i)
             val type = c.getString("type")
             require(seen.add(type)) { "组件重复 $type" }
+            val properties = when (type) {
+                "Binding" -> bindingProperties
+                "Visibility" -> visibilityProperties
+                else -> drawingProperties
+            }
+            require(c.keys().asSequence().all { it in properties }) { "主题组件包含不支持的属性" }
             when (type) {
                 "Binding" -> flat.put("binding", Signals.legacy(c.getString("source")))
                 "Visibility" ->
@@ -230,14 +246,7 @@ object SceneFormat {
                     require(!flat.has("type") && WidgetType.entries.any { it.name == type }) {
                         "不支持的绘制组件 $type"
                     }
-                    c.keys().forEach { key ->
-                        require(
-                            key !in metadata &&
-                                key !in geometry &&
-                                key !in listOf("binding", "condition", "pageFilter")
-                        )
-                        flat.put(key, c.get(key))
-                    }
+                    c.keys().forEach { key -> flat.put(key, c.get(key)) }
                 }
             }
         }
@@ -320,6 +329,12 @@ class Scene(val theme: ThemePackage) {
                         n.arcSweep.isFinite() &&
                         n.precision in -1..4 &&
                         n.cornerRadius in 0f..4096f &&
+                        n.id.length <= 256 &&
+                        n.label.length <= 512 &&
+                        n.condition.length <= 256 &&
+                        n.binding.length <= 128 &&
+                        n.slotName.length <= 128 &&
+                        n.visual.length <= 128 &&
                         n.format.length <= 512 &&
                         n.dynamic.length <= 64 &&
                         n.borderOpacity in 0..100 &&
@@ -433,20 +448,45 @@ class Scene(val theme: ThemePackage) {
                 if (w.type == WidgetType.IMAGE && w.assetDark.isBlank() && w.assetLight.isBlank())
                     add("$title 尚未选图")
             }
-            if (
-                ordered.none { w ->
-                    val speedText = w.type == WidgetType.TEXT && w.binding == "speed_kmh" &&
-                        w.format.contains("%s") && listOf(w.colorDark, w.colorLight).none {
-                            it.startsWith("#00") && it.length == 9
-                        }
-                    val speedWing = w.type == WidgetType.INSTRUMENT && w.component == ClusterComponent.NAV_LEFT_WING
-                    (speedText || speedWing) && w.topSafety && w.opacity > 0 &&
-                        lineage.getValue(w.id).all {
-                            it.visible && it.condition.isEmpty() && it.pageFilter < 0
-                        }
-                }
-            )
+            val speeds = ordered.indices.filter { i ->
+                val w = ordered[i]
+                val speedText = w.type == WidgetType.TEXT && w.binding == "speed_kmh" &&
+                    w.format.contains("%s") && listOfNotNull(
+                        w.colorDark, w.colorLight, w.accentColor.takeIf { w.modeTint },
+                    ).none { it.startsWith("#00") && it.length == 9 }
+                val speedWing = w.type == WidgetType.INSTRUMENT && w.component == ClusterComponent.NAV_LEFT_WING
+                (speedText || speedWing) && w.topSafety && w.opacity > 0 &&
+                    lineage.getValue(w.id).all { it.visible && it.condition.isEmpty() && it.pageFilter < 0 }
+            }
+            if (speeds.isEmpty()) {
                 add("请保留常显、视频置顶的车速数字")
+            } else {
+                // A fully opaque rectangle above *every* speed display is a definite
+                // failure. Photos, rounded masks and external video still need review.
+                for (dark in listOf(false, true)) {
+                    val mode = if (dark) "night" else "day"
+                    val covers = ordered.indices.filter { i ->
+                        val w = ordered[i]
+                        val color = if (dark) w.colorDark else w.colorLight
+                        w.type == WidgetType.BACKGROUND && w.visible && w.topSafety &&
+                            w.opacity == 100 && w.cornerRadius == 0f && w.wallpaper == null &&
+                            w.asset(dark).isEmpty() && w.dynamic.isEmpty() &&
+                            (color.length == 7 || color.startsWith("#FF", true)) &&
+                            lineage.getValue(w.id).all {
+                                it.pageFilter < 0 && (it.condition.isEmpty() || it.condition == mode)
+                            }
+                    }
+                    if (speeds.all { i ->
+                        val speed = ordered[i]
+                        covers.any { j ->
+                            val above = ordered[j]
+                            j > i && above.x <= speed.x && above.y <= speed.y &&
+                                above.x + above.width >= speed.x + speed.width &&
+                                above.y + above.height >= speed.y + speed.height
+                        }
+                    }) add(if (dark) "夜间车速被完全遮挡" else "日间车速被完全遮挡")
+                }
+            }
         }
 }
 

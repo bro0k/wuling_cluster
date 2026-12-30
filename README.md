@@ -18,6 +18,7 @@
   - `TCP 10011`：实时车身遥测、13 路车模门灯状态、四轮胎压与 45 项仪表指示灯。
 - **原厂安全保护与回退**：Bootloader 与原厂核心分区 0 改动；内置 3 秒看门狗断流自动回退原车仪表，并支持原车方向盘分页手势随时恢复原车显示。
 - **Android 车机聚合基座 & V2 主题工作室**：内置官方高德 9.5 矢量导航与流光翼境主题，支持可视化编辑画布、图片/MP4 场景壁纸混播、自定义车模门灯联动及 `.wctheme.zip` 导入导出。
+- **[车机仪表商店](headunit_adapter/android/README.md#仪表商店与主题分享)** 在「设置 → 仪表源」填写可信的 HTTPS 地址，即可浏览、预览、点赞、下载和分享 V2 主题。支持按车型和基座版本筛选，未配置时仍可使用本地主题。
 - **开放生态与离线开发**：对外提供 Android AIDL（车况订阅 + 普通/顶层双通道外部视频 `Surface`）、本地 WebSocket（`10021`）/ TCP（`10020`）接口及零依赖 Python 离线仪表模拟器。
 
 ---
@@ -103,6 +104,7 @@ wuling_cluster/
 
 ## 文档入口
 
+- [仪表商店与主题分享](headunit_adapter/android/README.md#仪表商店与主题分享)
 - 双端口通信协议与信号位表规范：[headunit_adapter/docs/XG10_PROTOCOL.md](headunit_adapter/docs/XG10_PROTOCOL.md)
 - Android 车机基座、开放 SDK 与编译指南：[headunit_adapter/android/README.md](headunit_adapter/android/README.md)
 - V2 `.wctheme` 主题包格式与信号字典：[headunit_adapter/docs/theme-v2/README.md](headunit_adapter/docs/theme-v2/README.md)

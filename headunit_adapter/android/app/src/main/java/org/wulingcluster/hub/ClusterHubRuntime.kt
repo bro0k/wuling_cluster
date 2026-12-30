@@ -37,6 +37,7 @@ import org.wulingcluster.sdk.ClusterHubConstants
 import org.wulingcluster.sdk.ClusterNavSnapshot
 import org.wulingcluster.sdk.ClusterTopics
 import org.wulingcluster.sdk.IClusterDataCallback
+import org.wulingcluster.sdk.L31Constants
 import org.wulingcluster.sdk.L31ColorTone
 import org.wulingcluster.sdk.L31MusicSnapshot
 import org.wulingcluster.sdk.L31SubPanelMode
@@ -166,6 +167,7 @@ object ClusterHubRuntime {
     val link: StateFlow<ClusterLinkSnapshot> = _link.asStateFlow()
 
     private val vehicleLock = Any()
+    private var appliedAutoModel: String? = null // guarded by vehicleLock
     private val _vehicle = MutableStateFlow(StandardVehicleState(vehicleFresh = false))
     val vehicle: StateFlow<StandardVehicleState> = _vehicle.asStateFlow()
 
@@ -301,6 +303,13 @@ object ClusterHubRuntime {
                             reportDiagnostic("info", "投屏通道 视频=${snapshot.port10010Connected} " +
                                 "车况=${snapshot.port10011Connected} 有效=${snapshot.vehicleFresh} 会话=${snapshot.sessionReady}")
                         }
+                        // Auto-detection often finishes after the persisted theme has loaded.
+                        // Schedule disk work outside the receive thread and the vehicle lock.
+                        if (snapshot.vehicleFresh && (!old.vehicleFresh || changedModel)) {
+                            val detected = autoModel(snapshot)
+                            if (detected != null && detected != appliedAutoModel)
+                                clientPool.execute { reconcileThemeModel(detected) }
+                        }
                         themePager.onLink(snapshot, changedModel)
                         publishL31PrefsLocked()
                         if (old.port10010Connected != snapshot.port10010Connected ||
@@ -426,7 +435,7 @@ object ClusterHubRuntime {
 
     @Synchronized
     fun startServices() {
-        if (!initialized || started) return
+        if (!initialized || started || appContext.packageName.endsWith(".storetest")) return
         started = true
         adapter.setPersistEnabled(_persistEnabled.value, _restoreSplash.value)
         adapter.setPagingRecovery(_pagingAutoResume.value, _pagingGestureResume.value)
@@ -487,7 +496,36 @@ object ClusterHubRuntime {
         addLog("warn", "主题加载失败，使用默认主题：${it.message}")
     }
 
-    private fun applyTheme(theme: ThemePackage) = synchronized(vehicleLock) {
+    private fun autoModel(link: ClusterLinkSnapshot) = link.deviceInfo.modelId.takeIf {
+        link.vehicleFresh && _targetSelection.value == TargetRegistry.AUTO && TargetRegistry.byId(it) != null
+    }
+
+    @Synchronized
+    private fun reconcileThemeModel(detected: String) {
+        if (autoModel(_link.value) != detected) return
+        val active = _activeTheme.value ?: return
+        val id = active.manifest.id
+        val manifest = _themes.value.firstOrNull { it.manifest.id == id }?.manifest ?: active.manifest
+        val mismatch = manifest.supportedModels.isNotEmpty() && detected !in manifest.supportedModels
+        if (!mismatch && manifest.variants.isEmpty()) return
+        if (synchronized(vehicleLock) { appliedAutoModel == detected }) return
+        try {
+            if (!mismatch) {
+                selectTheme(id)
+                return
+            }
+            addLog("warn", "当前主题未适配 $detected，已保留本地副本")
+        } catch (e: Exception) {
+            addLog("warn", "加载 $detected 布局失败：${e.message}")
+        }
+        if (autoModel(_link.value) == detected && themeRepo.getActiveThemeId() == id) {
+            runCatching { selectTheme(L31Constants.AMAP_NAV_VECTOR_THEME_ID) }
+                .onFailure { addLog("warn", "恢复内置主题失败：${it.message}") }
+        }
+    }
+
+    private fun applyTheme(theme: ThemePackage, autoModel: String? = null) = synchronized(vehicleLock) {
+        appliedAutoModel = autoModel
         val pages = themePager.bind(theme, platform.profile.pages)
         publishL31PrefsLocked()
         _activeTheme.value = theme
@@ -507,11 +545,21 @@ object ClusterHubRuntime {
                 "仪表尺寸与当前驱动不匹配"
             }
         }
-        val pkg = themeRepo.getTheme(themeId).forDisplay(profile)
+        val original = themeRepo.getTheme(themeId)
+        themeRepo.checkCompatibility(original)
+        val detected = autoModel(link)
+        val models = original.manifest.supportedModels
+        require(detected == null || models.isEmpty() || detected in models) {
+            "该主题不支持当前车型 $detected"
+        }
+        val pkg = original.forDisplay(if (detected != null) profile.copy(id = detected) else profile)
         themeRepo.check(pkg)
+        if (models.isNotEmpty() || original.manifest.variants.isNotEmpty()) {
+            check(autoModel(adapter.currentLink()) == detected) { "车型状态已变化，请重新确认" }
+        }
         themeRepo.activate(themeId)
         videoManager.updateSlots(pkg)
-        applyTheme(pkg)
+        applyTheme(pkg, detected)
         val caps = resolveThemeCapabilities(pkg.manifest.id)
         if (!caps.usesNavProtocol) NavPreview.stop()
         reconcileNavBridge("select_theme")
@@ -539,6 +587,7 @@ object ClusterHubRuntime {
             videoManager.updateSlots(pkg)
             applyTheme(pkg)
             reconcileNavBridge("select_target")
+            autoModel(_link.value)?.let { reconcileThemeModel(it) }
         }.onFailure { addLog("warn", "切换车型档案后主题刷新失败：${it.message}") }
         refreshThemes()
         val label = TargetRegistry.byId(normalized)?.displayName ?: "自动识别（多固件）"

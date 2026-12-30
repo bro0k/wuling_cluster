@@ -14,7 +14,6 @@ import java.io.File
 object Verify {
     private const val WIDTH = 1280
     private const val HEIGHT = 480
-    private val models = listOf("MULTI_XG10", "F510C", "F510S", "F410S")
     private fun profile(model: String) = TargetProfile(
         model, WIDTH, HEIGHT, TargetRegistry.pages(TargetRegistry.byId(model)), TargetRegistry.lampLabels()
     )
@@ -212,7 +211,7 @@ object Verify {
         NavFullBleedVisual.register()
         val input = File(property("themeZip"))
         check(input.isFile && input.length() > 0)
-        val repo = ThemeRepository(ctx, profile(models.first()))
+        val repo = ThemeRepository(ctx, profile("MULTI_XG10"))
         val original = input.inputStream().use { repo.importThemeZip(it) }
         val manifest = original.manifest
         check(!manifest.builtIn && manifest.schemaVersion == 2)
@@ -225,7 +224,10 @@ object Verify {
         check(back.manifest.name == manifest.name && back.manifest.variants == manifest.variants)
         check(back.widgets == original.widgets) { "Widget changes after reimport" }
         println("EXPORT+REIMPORT MATCH")
-        for (model in models) {
+        val requested = manifest.supportedModels.ifEmpty { listOf("F510C", "F510S", "F410S") }
+        val models = requested.filter { TargetRegistry.byId(it) != null }
+        check(models.isNotEmpty()) { "No locally supported target in $requested" }
+        for (model in listOf("MULTI_XG10") + models) {
             val target = profile(model)
             val store = ThemeRepository(ctx, target)
             val pkg = store.getTheme(manifest.id).forDisplay(target)
@@ -237,8 +239,8 @@ object Verify {
             val live = store.loadActiveTheme { throw it }
             check(live.manifest.id == manifest.id)
             println("DISPLAY+CHECK+ACTIVATE OK: $model ${pkg.widgets.size} nodes")
-            if (model != models.first()) draw(live, model)
+            if (model != "MULTI_XG10") draw(live, model)
         }
-        println("RENDER COMPLETE F510C,F510S,F410S 1280x480")
+        println("RENDER COMPLETE ${models.joinToString()} 1280x480")
     }
 }

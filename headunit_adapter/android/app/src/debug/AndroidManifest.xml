@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/debug_network_security">
         <!-- 仅 Debug 构建注册，且强制要求系统级 DUMP 权限（adb shell 持有，普通第三方 App 不可获取）。 -->
         <receiver
             android:name=".ClusterControlReceiver"
