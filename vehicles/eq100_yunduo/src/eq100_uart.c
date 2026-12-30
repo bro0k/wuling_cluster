@@ -1,5 +1,5 @@
 #include "eq100_uart.h"
-#include <string.h>
+#include "eq100_memory.h"
 
 static const char software[] = "Q10000600HA0140006";
 

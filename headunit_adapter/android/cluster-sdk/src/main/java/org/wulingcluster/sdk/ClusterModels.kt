@@ -167,6 +167,8 @@ data class StandardVehicleState(
     val mcuVersionMajor: Int? = null, // pkt11[0x0D]
     val tirePageUnavailable: Boolean = false, // F510S/C pkt10[0x4E] bit 2，整页不显示数值
 ) {
+    // EQ100 仅有瞬时 kW，协议百分比槽位未标定。旧的非空属性保留中性值。
+    val measuredPowerPct: Int? get() = powerPct.takeUnless { modelId == "EQ100" }
     val rollingSwitch: Boolean? get() = pageStatusWord?.let { it and 0x20L != 0L }
     val pageStatusNumber: Int? get() = pageStatusWord?.let { ((it ushr 1) and 0x0FL).toInt() }
 
@@ -235,6 +237,7 @@ data class StandardVehicleState(
         put("speedKmh", speedKmh)
         put("powerKw", powerKw)
         put("powerPct", powerPct)
+        put("measuredPowerPct", measuredPowerPct ?: JSONObject.NULL)
         put("soc", soc)
         put("evRangeKm", evRangeKm)
         put("fuelRangeKm", fuelRangeKm)

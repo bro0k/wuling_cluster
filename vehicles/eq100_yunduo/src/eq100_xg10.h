@@ -14,7 +14,7 @@ typedef struct {
 typedef struct {
     eq100_source previous;
     uint32_t sent_at, seq, changes;
-    bool initialized;
+    bool initialized, live; /* 实时连接按上游首帧 07、变化从 0 起计 */
 } eq100_stream;
 
 size_t eq100_size(void);

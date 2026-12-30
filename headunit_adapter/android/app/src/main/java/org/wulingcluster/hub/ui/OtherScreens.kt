@@ -167,7 +167,8 @@ fun DataBusScreen() {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("实时车况", color = BizColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     KeyVal("车速 / 挡位 / 模式", "${vehicle.speedKmh} km/h · ${vehicle.gear} · ${vehicle.driveModeReading()}")
-                    KeyVal("实时功率 / SOC", "${vehicle.powerKw} kW (${vehicle.powerPct}%) · ${vehicle.soc}%")
+                    val percentage = vehicle.measuredPowerPct?.let { " ($it%)" }.orEmpty()
+                    KeyVal("实时功率 / SOC", "${vehicle.powerKw} kW$percentage · ${vehicle.soc}%")
                     KeyVal("纯电 / 燃油续航", "${vehicle.evRangeKm} km / " + if (vehicle.powertrain == "PHEV") "${vehicle.fuelRangeKm} km" else "—")
                     if (vehicle.powertrain == "PHEV") KeyVal("燃油量原值", vehicle.fuelBars.toString())
                     KeyVal("ODO / Trip / HEV", "${vehicle.odoKm} / ${"%.1f".format(vehicle.tripKm)} / ${vehicle.hevOdoKm} km")

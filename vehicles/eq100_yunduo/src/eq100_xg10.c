@@ -1,5 +1,5 @@
 #include "eq100_xg10.h"
-#include <string.h>
+#include "eq100_memory.h"
 
 size_t eq100_size(void) { return sizeof(eq100_stream); }
 
@@ -55,8 +55,9 @@ int eq100_poll(eq100_stream *stream, const eq100_source *src, uint32_t now,
     if (first || memcmp(src->pkt11, prev->pkt11, 56)) flags |= 2;
     if (first || src->gate != prev->gate || src->page != prev->page || src->mode != prev->mode)
         flags |= 8;
-    if (flags) ++stream->changes;
-    if (requested || (!flags && elapsed >= 1000)) flags |= 4;
+    if (first && stream->live) flags = 7;
+    else if (flags) ++stream->changes;
+    if (requested || (!first && (stream->live || !flags) && elapsed >= 1000)) flags |= 4;
     if (!flags) return 0;
 
     uint8_t *p = header(out, 2, ++stream->seq, 184);
