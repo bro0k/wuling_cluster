@@ -1023,6 +1023,9 @@ class F510sAdapter(
                 (identified.detectedBy != DEVICE_INFO_SOURCE || identified.modelId == "EQ100") &&
                 payload[8].toInt() in 0..1 && curPage <= 15 && dispMode <= 4 &&
                 frameFlags <= 15 && payload[17].toInt() == 0 &&
+                // 原厂 Range_dat 在 20 km 以下显示横线。完整车况没有单独的缺失位。
+                (bb.getShort(16 + 0x1C).toInt() and 0xffff) != 0xffff &&
+                (bb.getShort(16 + 0x26).toInt() and 0xffff) in 20..1023 &&
                 payload[16 + 0x2A].toInt() in 0..100 &&
                 payload[16 + 0x3C].toInt().toChar() in "PRND"
             if (!valid) {

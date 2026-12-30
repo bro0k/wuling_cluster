@@ -31,7 +31,10 @@ int eq100_hello(uint32_t seq, uint32_t now, int anim_done, bool vehicle_enabled,
 static bool valid(const eq100_source *s) {
     static const char sw[] = "Q10000600HA0140006";
     uint8_t gear = s->pkt10[0x3c];
+    uint16_t range = s->pkt10[0x26] | (s->pkt10[0x27] << 8);
     return s->gate <= 1 && s->page <= 15 && s->mode <= 4 &&
+           !(s->pkt10[0x1c] == 0xff && s->pkt10[0x1d] == 0xff) &&
+           range >= 20 && range <= 1023 &&
            s->pkt10[1] == 0 && s->pkt10[0x2a] <= 100 &&
            (gear == 'P' || gear == 'R' || gear == 'N' || gear == 'D') &&
            memcmp(s->pkt11 + 0x18, sw, sizeof(sw)) == 0;

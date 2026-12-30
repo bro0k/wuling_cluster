@@ -34,6 +34,7 @@ class Eq100Test(unittest.TestCase):
         self.src = Source()
         self.src.pkt10[0x3c] = ord("D")
         self.src.pkt10[0x2a] = 73
+        self.src.pkt10[0x26:0x28] = bytes([70, 1])
         self.src.pkt11[24:42] = b"Q10000600HA0140006"
         self.out = c.create_string_buffer(204)
 
@@ -72,6 +73,12 @@ class Eq100Test(unittest.TestCase):
             self.assertFalse(self.poll(3010, True))
             pkt[i] = old
         self.assertEqual(self.poll(3011), self.expect(3011, 2, 1, 4))
+
+    def test_reject_unknown_speed_and_hidden_or_overflow_range(self):
+        for offset, value in [(0x1c, 65535), (0x26, 19), (0x26, 1024)]:
+            self.src.pkt10[offset:offset+2] = value.to_bytes(2, "little")
+            self.assertFalse(self.poll(100, True))
+            self.src.pkt10[offset:offset+2] = bytes([30, 0])
 
     def test_wrap_and_hello(self):
         self.assertTrue(self.poll(0xfffffff0))

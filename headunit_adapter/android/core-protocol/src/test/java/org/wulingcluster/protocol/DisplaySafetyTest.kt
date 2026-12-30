@@ -23,6 +23,7 @@ class DisplaySafetyTest {
         fun body(tick: Int, soc: Int = 73) = ByteBuffer.allocate(184).order(ByteOrder.LITTLE_ENDIAN).apply {
             putInt(0, tick).putShort(12, 112).putShort(14, 56)
             putShort(16 + 0x1c, 42).put(16 + 0x2a, soc.toByte()).put(16 + 0x3c, 'D'.code.toByte())
+            putShort(16 + 0x26, 326)
             position(128 + 0x18)
             put("Q10000600HA0140006".toByteArray())
         }.array()
@@ -37,6 +38,10 @@ class DisplaySafetyTest {
                 assertNull(adapter.decodeVehicleState184(body(1, 255)))
                 assertNull(adapter.decodeVehicleState184(body(2).apply { this[17] = 1 }))
                 assertNull(adapter.decodeVehicleState184(body(3).apply { this[170] = 88 }))
+                for (offset in listOf(0x1c, 0x26)) {
+                    val invalid = body(4).apply { this[16 + offset] = -1; this[17 + offset] = -1 }
+                    assertNull(adapter.decodeVehicleState184(invalid))
+                }
                 assertFalse(adapter.currentLink().vehicleFresh)
                 connect(ports.second).use { car ->
                     car.write(Xg10Protocol.MSG_VEHICLE_STATE, 1, body(10))
@@ -45,6 +50,7 @@ class DisplaySafetyTest {
                     assertEquals("EQ100", state.modelId)
                     assertEquals(42, state.speedKmh)
                     assertEquals(73, state.soc)
+                    assertEquals(326, state.evRangeKm)
                     assertEquals("D", state.gear)
                     // 遥测阶段无视频或门控能力，不得向仪表发送自动开门请求。
                     val input = DataInputStream(video.getInputStream())
