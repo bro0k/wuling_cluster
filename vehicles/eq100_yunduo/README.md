@@ -4,6 +4,17 @@
 
 详见 [实时接入、运行和验证](LIVE.md) 及 [原车 UART 字段表、采集工具与验证步骤](UART.md)。
 
+## 目标原厂底包
+
+按 [云海目录约定](../f410s_yunhai/README.md) 使用本地 `orig_base/` 或 `EQ100_ORIG_BASE` 环境变量。当前仅有云朵单镜像，完整升级四件套待核实。详见 [原厂镜像指纹、分区布局与打包说明](PACKAGING.md)。
+
+在本车型目录运行以下命令，输出 `build/EQ100_Q10000600HA0140006_orig_base.zip`。它只归档原件，不含实验代码，不可刷写。
+
+```sh
+python3 inspect_eq100.py orig_base/update.bin
+python3 build_base.py --archive
+```
+
 ## 样本与边界
 
 软件号 `Q10000600HA0140006`，UPDF 长度 18,344,320 字节，硬件标签全零。与 [同车型 SR 项目](https://github.com/dangweisheng/eq100-sr-instrument/tree/388e8a4) 中的原始镜像逐字节一致。样本匹配不代表在车版本一致。镜像不入库。

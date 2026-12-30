@@ -45,3 +45,7 @@ __pycache__/
 /wuling_theme_repository/
 theme_repository*.tar*
 wuling_theme_repository*.tar*
+
+# 云朵本地原厂底包（含版本与配置清单）
+/vehicles/eq100_yunduo/orig_base/*
+!/vehicles/eq100_yunduo/orig_base/.gitkeep
