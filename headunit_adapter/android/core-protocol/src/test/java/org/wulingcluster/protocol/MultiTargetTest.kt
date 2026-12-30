@@ -61,7 +61,8 @@ class MultiTargetTest {
         assertEquals(Xg10Protocol.F510S_LAMP_TABLE.size, TargetRegistry.lampLabels().size)
         assertEquals(45, TargetRegistry.lampLabels().size)
         for (t in InstrumentTarget.entries) {
-            assertEquals(listOf(0, 1, 2, 4, 5), TargetRegistry.pages(t))
+            val expected = if (t.id == "EQ100") listOf(0, 1, 2) else listOf(0, 1, 2, 4, 5)
+            assertEquals(expected, TargetRegistry.pages(t))
             assertTrue(t.swTokens.isNotEmpty())
         }
         assertEquals(TargetRegistry.byId("f510c"), InstrumentTarget.F510C)

@@ -12,6 +12,17 @@ import org.junit.Test
 import org.wulingcluster.sdk.StandardVehicleState
 
 class DisplaySafetyTest {
+    @Test fun eq100PopupNumbersAreModelSpecific() {
+        fun popup(id: Int) = StandardVehicleState(modelId = "EQ100", faultPopupId = id, adasPopupId = id)
+        assertEquals("请检查轮胎压力", popup(3).faultPopupText)
+        assertEquals("当前位置短暂停留可切换至N挡", popup(52).faultPopupText)
+        assertEquals("小心后车", popup(4).adasPopupText)
+        assertEquals("环视摄像头被遮挡\n当前功能无法激活", popup(50).adasPopupText)
+        assertNull(popup(51).adasPopupText)
+        assertNull(popup(53).faultPopupText)
+        assertNull(popup(0).faultPopupText)
+    }
+
     @Test fun eq100RequiresFreshValidatedEvDataAndRecoversAfterLoss() {
         val ports = ServerSocket(0).use { a -> ServerSocket(0).use { b -> a.localPort to b.localPort } }
         val adapter = F510sAdapter(ports.first, ports.second, object : VehicleAdapterListener {
@@ -24,6 +35,12 @@ class DisplaySafetyTest {
             putInt(0, tick).putShort(12, 112).putShort(14, 56)
             putShort(16 + 0x1c, 42).put(16 + 0x2a, soc.toByte()).put(16 + 0x3c, 'D'.code.toByte())
             putShort(16 + 0x26, 326)
+            putShort(16 + 0x20, 895)
+            putInt(16 + 0x60, 6 or (2 shl 5) or (88 shl 8) or (3 shl 16))
+            putInt(16 + 0x64, (2 shl 14) or (5 shl 16))
+            put(16 + 0x4a, 173.toByte()).put(16 + 0x4f, 99)
+            put(16 + 0x48, 16)
+            putInt(16 + 0x0c, (1 shl 11) or (1 shl 10))
             position(128 + 0x18)
             put("Q10000600HA0140006".toByteArray())
         }.array()
@@ -51,6 +68,17 @@ class DisplaySafetyTest {
                     assertEquals(42, state.speedKmh)
                     assertEquals(73, state.soc)
                     assertEquals(326, state.evRangeKm)
+                    assertFalse("adas_collision" in state.activeLamps)
+                    assertNull(state.soundWord)
+                    assertEquals(-13, state.powerKw)
+                    assertEquals(238, state.tireKpa[0])
+                    assertEquals(24, state.tireTempC[0])
+                    assertNull(state.tirePressureKpa(1))
+                    assertEquals(88, state.driverAssist?.setSpeedKmh)
+                    assertEquals(3, state.driverAssist?.followingGap)
+                    assertEquals(2, state.driverAssist?.trafficLight)
+                    assertEquals(5, state.driverAssist?.targetType)
+                    assertTrue("hv" in state.activeLamps && "esc_off" in state.activeLamps)
                     assertEquals("D", state.gear)
                     // 遥测阶段无视频或门控能力，不得向仪表发送自动开门请求。
                     val input = DataInputStream(video.getInputStream())

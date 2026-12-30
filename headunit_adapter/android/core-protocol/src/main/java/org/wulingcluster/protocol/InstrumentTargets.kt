@@ -66,8 +66,8 @@ object TargetRegistry {
     internal val pageCycle = listOf(0, 1, 2, 4, 5)
     internal val f510cEvPages = listOf(0, 1, 2)
 
-    @Suppress("UNUSED_PARAMETER")
-    fun pages(target: InstrumentTarget?): List<Int> = pageCycle.toList()
+    fun pages(target: InstrumentTarget?): List<Int> =
+        (if (target == InstrumentTarget.EQ100) f510cEvPages else pageCycle).toList()
 
     /** 只认当前循环内的相邻页。F510C 纯电实车在 2 和 0 之间直接回绕。 */
     fun pageDirection(previous: Int, current: Int, threePages: Boolean = false): Int? =

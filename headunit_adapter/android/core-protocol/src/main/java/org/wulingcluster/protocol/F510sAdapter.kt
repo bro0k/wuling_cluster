@@ -1162,7 +1162,8 @@ class F510sAdapter(
             it.modelId == device.modelId && it.powertrainCode == powertrainCode && it.swVersion == swVersion
         }
         val previousPage = previousVehicle?.curPage
-        val threePages = device.modelId == "F510C" && powertrainCode == 0
+        val eq100 = device.modelId == "EQ100"
+        val threePages = eq100 || (device.modelId == "F510C" && powertrainCode == 0)
         val cacheKey = if (previousPage == null) {
             InstrumentPageTracker.cacheKey(device.modelId, powertrainCode, swVersion)
         } else null
@@ -1179,18 +1180,22 @@ class F510sAdapter(
         for (i in 0..3) {
             if (tirePageUnavailable || (f510 && !F510Tpms.hasReading(tireAlert[i]))) continue
             val raw = p10.get(0x4A + i).toInt() and 0xFF
-            tireKpa[i] = if (f510) ((raw * 138 + 50) / 100).coerceAtMost(350) else (raw * 137 + 50) / 100
+            tireKpa[i] = when {
+                eq100 -> raw * 138 / 100
+                f510 -> ((raw * 138 + 50) / 100).coerceAtMost(350)
+                else -> (raw * 137 + 50) / 100
+            }
             // 失联、无效轮位或整页无读数后，等当前轮位重新轮询，不能恢复上次温度。
             if (i == (mux and 3)) {
                 val rawTemp = p10.get(0x4F).toInt() and 0xFF
-                tireTempC[i] = (rawTemp * 65 + 50) / 100 - 40
+                tireTempC[i] = (rawTemp * 65 + (if (eq100) 0 else 50)) / 100 - 40
             } else if (previousVehicle != null) {
                 tireTempC[i] = previousVehicle.tireTempC[i]
             }
         }
 
         // F510C 2.05/2.26 未证实 HDC 位定义，保留 lampWord2 原值。
-        val hdcState = if (device.modelId == "F510C") 0 else ((word2 ushr 22) and 3).toInt()
+        val hdcState = if (eq100 || device.modelId == "F510C") 0 else ((word2 ushr 22) and 3).toInt()
         val assist = if (DriverAssistState.supports(device.modelId)) {
             DriverAssistState(
                 word60 = p10.getInt(0x60).toLong() and 0xFFFF_FFFFL,
@@ -1239,7 +1244,7 @@ class F510sAdapter(
                 instrumentSecond = second,
                 mcuVersionMinor = p11.get(0x0C).toInt() and 0xFF,
                 mcuVersionMajor = p11.get(0x0D).toInt() and 0xFF,
-                soundWord = if (assist != null) p10.getInt(0x50).toLong() and 0xFFFF_FFFFL else null,
+                soundWord = if (!eq100 && assist != null) p10.getInt(0x50).toLong() and 0xFFFF_FFFFL else null,
                 tireKpa = tireKpa,
                 tireTempC = tireTempC,
                 tirePageUnavailable = tirePageUnavailable,
@@ -1248,10 +1253,14 @@ class F510sAdapter(
                 lampWord2 = word2,
                 carBodyWord = p10.getShort(0x10).toInt() and 0xFFFF,
                 activeLamps =
-                    if (old != null && old.lampWord1 == word1 && old.lampWord2 == word2 &&
+                    if (old != null && old.modelId == device.modelId && old.lampWord1 == word1 && old.lampWord2 == word2 &&
                         old.hdcState == hdcState && old.adasCollisionState == adasCollisionState)
                         old.activeLamps
-                    else Xg10Protocol.decodeActiveLamps(word1, word2, adasCollisionState, hdcState),
+                    else Xg10Protocol.decodeActiveLamps(
+                        word1, word2,
+                        if (eq100 && adasCollisionState == 6) 0 else adasCollisionState,
+                        hdcState,
+                    ),
                 swVersion = swVersion,
                 clockText = clockText,
                 autoHighBeamMode = autoHighBeamMode,

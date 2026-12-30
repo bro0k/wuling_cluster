@@ -3,7 +3,7 @@ package org.wulingcluster.sdk
 import org.json.JSONObject
 
 /**
- * F510C / F510S 仪表显示信号。保留 pkt10 两个小端无符号原字，未知码可回查。
+ * F510C / F510S / F410S / EQ100 标准化仪表显示信号。保留 pkt10 两个小端无符号原字，未知码可回查。
  * 巡航灯、设定速度、接管提醒和弹窗是独立信号，不能互相推断车辆控制状态。
  */
 data class DriverAssistState(
@@ -83,7 +83,7 @@ data class DriverAssistState(
 
     companion object {
         fun supports(modelId: String) =
-            modelId == "F510C" || modelId == "F510S" || modelId == "F410S"
+            modelId == "F510C" || modelId == "F510S" || modelId == "F410S" || modelId == "EQ100"
 
         // 只从原始整数恢复，旧快照、截断值或非法负数不能成为有效巡航状态。
         internal fun fromJson(obj: JSONObject?): DriverAssistState? {

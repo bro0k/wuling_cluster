@@ -100,9 +100,9 @@ data class LayerSpec(
     }
 }
 
-/** F510S / F510C 原厂胎压页按单轮状态显示，其他车型未确认此约定。 */
+/** F510S / F510C / EQ100 原厂胎压页按单轮状态显示，其他车型未确认此约定。 */
 object F510Tpms {
-    fun supports(modelId: String) = modelId == "F510S" || modelId == "F510C"
+    fun supports(modelId: String) = modelId == "F510S" || modelId == "F510C" || modelId == "EQ100"
     fun isAlert(code: Int) = code == 1 || code == 4
     fun hasReading(code: Int) = code == 0 || isAlert(code)
 }
@@ -209,7 +209,7 @@ data class StandardVehicleState(
         get() = if (powertrainCode == 1 && DriverAssistState.supports(modelId))
             ((lampWord2 ushr 17) and 7).toInt().takeIf { it in 1..3 } ?: 0 else 0
     val fuelIndicator: Int
-        get() = if (DriverAssistState.supports(modelId))
+        get() = if (modelId != "EQ100" && DriverAssistState.supports(modelId))
             ((lampWord2 ushr 20) and 3).toInt().takeIf { it in 1..2 } ?: 0 else 0
     val rearSoundRequested: Boolean?
         get() {

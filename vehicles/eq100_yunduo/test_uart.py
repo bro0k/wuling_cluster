@@ -1,4 +1,4 @@
-"""云朵 UART 接收与 10011 四字段映射。样本是合成输入，不代表实车记录。"""
+"""云朵 UART 接收与 10011 标准化映射。样本是合成输入，不代表实车记录。"""
 import struct
 import select
 import subprocess
@@ -115,6 +115,73 @@ class UartTest(unittest.TestCase):
             self.assertEqual(len(rows), 2)
             self.assertEqual(json.loads(rows[0])['range_km'], n)
             self.assertEqual(len(self.read(frame(IDENTITY)+data+data, '--fixture')), 204)
+
+
+    def test_raw_frames_do_not_require_valid_driving_fields(self):
+        bodies = [b'\0', IDENTITY, driving(soc=255), b'\x73'+bytes(128)]
+        bad = frame(driving())[:-1] + b'X'
+        rows = list(map(json.loads, self.read(bad + b''.join(map(frame, bodies)), '--frames').splitlines()))
+        self.assertEqual([bytes.fromhex(r['payload_hex']) for r in rows], bodies)
+        self.assertEqual([r['id'] for r in rows], [0, 17, 16, 115])
+
+    def test_lamp_bits_and_independent_body(self):
+        d = bytearray(driving())
+        d[35] = ord('N')
+        struct.pack_into('<H', d, 16, 4100)
+        for bit in range(45):
+            struct.pack_into('<Q', d, 4, 1 << bit)
+            row = json.loads(self.read(frame(IDENTITY)+frame(d)))
+            expected = 0 if bit in (10, 39, 40) else 1 << (bit if bit < 41 else bit-1)
+            self.assertEqual(row['lamp1'] | row['lamp2'] << 32, expected, bit)
+        for code in range(4):
+            d[44], d[45] = 32, code << 5
+            row = json.loads(self.read(frame(IDENTITY)+frame(d)))
+            self.assertEqual(row['lamp1'], 1 << 10)
+            self.assertEqual(row['body'], 32 | (8192 if code == 2 else 0))
+
+    def test_extended(self):
+        d = bytearray(driving())
+        struct.pack_into('<II', d, 4, 0x80040401, 0x1b80)
+        struct.pack_into('<HH', d, 14, 34002, 3975)
+        struct.pack_into('<IIHH', d, 20, 120045, 2345, 381, 980)
+        d[35] = ord('e')
+        d[44:47] = b'\x21\x41\x03'
+        d[50], d[51], d[54], d[96] = 23, 3, 10, 52
+        d[56:64] = bytes([16, 4, 173, 171, 182, 181, 0, 99])
+        d[88], d[92] = 19, 12
+        a = 1 | 2<<3 | 88<<5 | 3<<13 | 4<<16 | 2<<19 | 5<<21 | 2<<25
+        b = 12 | 3<<5 | 2<<9 | 1<<11 | 1<<14 | 2<<20
+        struct.pack_into('<IIB', d, 100, a, b, 65)
+        struct.pack_into('<HHII', d, 112, 0x106, 0x211, 0x20230102, 0x20220505*2+1)
+        raw = frame(IDENTITY) + frame(d)
+        row = json.loads(self.read(raw))
+        self.assertEqual(row['device_info'], dict(sw='1.06', hw='2.11', sw_date='20230102',
+                                                 hw_date='20220505', visible=True))
+        self.assertEqual(row['tpms']['kpa'], [238, None, 251, 249])
+        self.assertEqual(row['tpms']['temp_c'], 24)
+        self.assertEqual(row['tpms']['status'], [0, 2, 4, 0])
+        self.assertEqual(row['radar_raw'], [3, 2] + [0]*7 + [4, 1, 0])
+        self.assertEqual((row['voltage_v'], row['current_a'], row['motor_rpm']), (381, -20, 1200))
+        out = self.read(raw, '--extended-fixture')
+        p, q = bytearray(112), bytearray(56)
+        struct.pack_into('<IIH', p, 8, 0x80040401, 0xd00, 0xa121)
+        struct.pack_into('<IIH', p, 20, 120045, 2345, 68)
+        struct.pack_into('<H', p, 32, 895)
+        struct.pack_into('<H', p, 38, 326)
+        p[42], p[59], p[60], p[64] = 78, ord('e'), ord('D'), 36
+        p[68:71], p[72:80], p[104] = bytes([23, 3, 52]), d[56:64], 1
+        w = 1 | 3<<3 | 2<<5 | 1<<7 | 88<<8 | 3<<16 | 4<<19 | 2<<22 | 12<<24 | 1<<29
+        struct.pack_into('<II', p, 96, w, 1<<2 | 2<<8 | 2<<14 | 5<<16 | 2<<20)
+        q[24:42] = IDENTITY[2:]
+        self.assertEqual(out, wire.pack_frame(2, 1, wire.pack_vehicle_state(1, 1, 0, 2, 0, 11, p, q)))
+        self.assertFalse(self.read(frame(d), '--extended-fixture'))
+        self.assertFalse(self.read(frame(IDENTITY)+frame(d[:108]), '--extended-fixture'))
+        short = json.loads(self.read(raw+frame(d[:49])).splitlines()[1])
+        self.assertNotIn('radar_raw', short)
+        for i, value in [(54, 3), (35, 0), (17, 0), (17, 255)]:
+            bad = d.copy()
+            bad[i] = value
+            self.assertFalse(self.read(frame(IDENTITY)+frame(bad), '--extended-fixture'))
 
 
 if __name__ == '__main__':
