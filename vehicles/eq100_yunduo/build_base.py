@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import struct
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile, ZipInfo, ZIP_DEFLATED
 
@@ -54,6 +55,43 @@ def read_base(root):
     return files
 
 
+def metadata(files):
+    """仅对已锁定的主镜像使用固定偏移。外层字段仅从实际提供的文件读取。"""
+    raw = files.get('instrument.zip')
+    if raw is None:
+        image = files['update.bin']
+    else:
+        with ZipFile(io.BytesIO(raw)) as z:
+            image = z.read('update.bin')
+    check_image(image)
+    magic, count, size, crc, tag = struct.unpack_from('<4sIII8s', image)
+    parts = []
+    for i in range(count):
+        name, start, length = struct.unpack_from('<4sII', image, 24+12*i)
+        parts.append(dict(name='main' if i == 0 else name.decode('ascii'),
+                          offset=f'0x{start:X}', length=length,
+                          sha256=hashlib.sha256(image[start:start+length]).hexdigest()))
+
+    def text_at(offset, n):
+        return image[offset:offset+n].decode('ascii')
+
+    return {
+        'description': 'EQ100 资料清单，非升级配置。null 表示没有对应原件或缺少依据。',
+        'image': dict(format=magic.decode('ascii'), bytes=size, hardware_tag_hex=tag.hex(),
+                      md5=hashlib.md5(image).hexdigest(), sha256=hashlib.sha256(image).hexdigest(),
+                      crc32_mpeg2_header=f'{crc:08X}', partitions=parts),
+        'query': dict(id_1=text_at(0x2B45AC, 8), id_2=text_at(0x2B77C0, 7),
+                      software_fallback=text_at(0x2ABF64, 18)),
+        'instrument_zip_md5': hashlib.md5(raw).hexdigest().upper() if raw else None,
+        'targetVersion': json.loads(files['update_config.txt'])['ecus'][0]['targetVersion']
+                         if raw else None,
+        'missing_files': [name for name in FILES if name not in files],
+        'notes': ['查询编号不能直接用作升级 partNumber。',
+                  '回退软件号不能代替实车读数或 SW:Vx.xx 版本清单。',
+                  '未确认原厂 MCU 来源。md5.txt 应对应实际的 instrument.zip。'],
+    }
+
+
 def archive(files, out):
     entries = {'orig_base/'+name: data for name, data in sorted(files.items())}
     checksums = ''.join(f'{hashlib.sha256(b).hexdigest()}  {n}\n' for n, b in entries.items())
@@ -72,6 +110,7 @@ def main():
                      default=Path(os.getenv('EQ100_ORIG_BASE') or HERE/'orig_base'))
     cli.add_argument('--archive', nargs='?', type=Path, const=HERE/'build'/NAME,
                      help='另存资料 ZIP，可指定输出路径')
+    cli.add_argument('--metadata', type=Path, help='另存 JSON 资料清单，不覆盖已有文件')
     args = cli.parse_args()
     try:
         files = read_base(args.base)
@@ -80,6 +119,12 @@ def main():
             print('单镜像，未提供完整升级目录')
         else:
             print('四件套结构检查通过，MCU 及配置的原厂来源未确认')
+        if args.metadata:
+            report = metadata(files)
+            args.metadata.parent.mkdir(parents=True, exist_ok=True)
+            with args.metadata.open('x', encoding='utf-8') as fp:
+                print(json.dumps(report, ensure_ascii=False, indent=2), file=fp)
+            print('已生成资料清单', args.metadata)
         if args.archive:
             archive(files, args.archive)
             print('已归档（不可刷写）', args.archive)

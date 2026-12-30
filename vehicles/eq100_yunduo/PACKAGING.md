@@ -78,3 +78,21 @@ python3 build_base.py --base /path/to/EQ100/update --archive build/EQ100_full_re
 ## 验证状态
 
 已核对单镜像和分区，10011 模块通过独立 ARM 仿真与本机回环。没有验证原车升级、恢复或实车运行。实验代码及验证命令见[云朵实时接入说明](https://github.com/bro0k/wuling_cluster/blob/feat/eq100-yunduo/vehicles/eq100_yunduo/LIVE.md)。
+
+## 从单镜像生成资料清单
+
+```sh
+python3 build_base.py --metadata build/EQ100_metadata.json
+```
+
+脚本先匹配整个镜像的 SHA-256，再读取 UPDF 头、分区位置和长度，计算整包及各分区指纹。以下为本版原厂查询回包对应的内置字符串，偏移从 update.bin 文件起点计算。
+
+| 字段 | 文件偏移 | 值 |
+|---|---|---|
+| 仪表编号 1 | 0x2B45AC | 26130026 |
+| 仪表编号 2 | 0x2B77C0 | 8450555 |
+| 回退软件号 | 0x2ABF64 | Q10000600HA0140006 |
+
+查询程序优先从 0x11 缓存读取软件号，特定字节为空或 0xFF 时使用内置值。两个编号用于查询回包，未证实是配置的 partNumber。单镜像模式将 targetVersion 和 instrument_zip_md5 留为 null。若有完整目录，则从实际配置读取目标版本并计算实际内层包 MD5，仅用于核对。
+
+本镜像有 mcuapp.bin 文件名引用和 ZIP 解析常量，未检出可直接提取的原厂 instrument.zip 或独立 MCU 分区。
