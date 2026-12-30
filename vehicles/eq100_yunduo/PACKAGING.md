@@ -44,7 +44,7 @@ build/single/
     └── md5.txt
 ```
 
-md5.txt 是实际生成的 instrument.zip 的大写 MD5，32 字节，无换行。清单单独保存原件指纹、仪表编号和回退软件号。未生成无法确认的 instrument_versions.txt、update_config.txt。当前单镜像结构只做过本地打包和回读校验，未验证原厂升级程序能否接受此格式。没有集成实验遥测任务。
+md5.txt 是实际生成的 instrument.zip 的大写 MD5，32 字节，无换行。清单单独保存原件指纹、仪表编号和回退软件号。未生成无法确认的 instrument_versions.txt、update_config.txt。[软件台架](BENCH.md) 运行原厂文件存在性分支，USB 和 NCM 在只有 update.bin 时均拒绝继续。没有集成实验遥测任务。
 
 ## 云海与云朵的资料差异
 

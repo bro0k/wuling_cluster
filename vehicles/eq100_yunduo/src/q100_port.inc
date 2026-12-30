@@ -53,12 +53,24 @@ static void veh10011_task(void *arg) {
     eq100_veh10011_task(arg, &io);
 }
 
-/* 网络初始化后调用一次。句柄由原厂接收任务持有，生命周期与任务相同。 */
-eq100_feed *eq100_start_10011(void) {
+/* UART 接收前准备。网络尚未启动也能记录首个版本帧。 */
+eq100_feed *eq100_prepare_feed(void) {
     eq100_feed *f = FN_PVPORT_MALLOC(sizeof(*f));
     if (!f) return NULL;
     eq100_feed_init(f);
-    if (FN_XTASK_CREATE(veh10011_task, "veh10011", 1024, f, 2, NULL) != 1) {
+    return f;
+}
+
+/* 发布给 UART 后句柄由接收任务持有，创建网络任务失败也不能释放。 */
+bool eq100_start_feed(eq100_feed *f) {
+    return f && FN_XTASK_CREATE(veh10011_task, "veh10011", 1024, f, 2, NULL) == 1;
+}
+
+/* 兼容原一次性启动入口，失败时句柄尚未发布。 */
+eq100_feed *eq100_start_10011(void) {
+    eq100_feed *f = eq100_prepare_feed();
+    if (!f) return NULL;
+    if (!eq100_start_feed(f)) {
         FN_VPORT_FREE(f);
         return NULL;
     }

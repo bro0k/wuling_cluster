@@ -20,9 +20,15 @@ from verify_oem import OEM, SHA256, MAIN, INFO, BASE, R0, R1, R3, PC, LR, SP, ch
 HEAP, INPUT, STOP, STACK = 0x400000, 0x401000, 0x402000, 0x410000
 
 
-def build(sr, tmp):
+def build(sr, tmp, bench=False):
     unit = tmp / 'port.c'
     unit.write_text('#include "vid10010_q100.c"\n#include "q100_port.inc"\n')
+    extra = []
+    if bench:
+        with unit.open('a') as fp:
+            fp.write('#include "bench.inc"\n')
+        extra = ['-Wa,-I'+str(tmp), tmp/'assets.S', '-Wl,-u,bench_copy', '-Wl,-u,bench_prepare',
+                 '-Wl,-u,eq100_start_feed', '-Wl,--strip-debug']
     exe = tmp / 'test.elf'
     subprocess.run([sys.executable, '-m', 'ziglang', 'cc', '-target', 'arm-linux-musleabi',
                     '-mcpu=cortex_a9', '-marm', '-mfloat-abi=soft', '-Os', '-g',
@@ -30,7 +36,7 @@ def build(sr, tmp):
                     '-fno-stack-protector', '-ffunction-sections', '-fdata-sections',
                     '-static', '-nostdlib', '-Wl,--gc-sections', '-Wl,-e,eq100_start_10011',
                     '-Wl,-u,eq100_on_oem_frame', HERE/'src/eq100_memory.c',
-                    '-I', sr.parent, '-I', HERE/'src', unit, HERE/'src/veh10011.c',
+                    '-I', sr.parent, '-I', HERE/'src', unit, *extra, HERE/'src/veh10011.c',
                     HERE/'src/eq100_uart.c', HERE/'src/eq100_xg10.c', '-o', exe], check=True)
     return exe
 
@@ -61,12 +67,17 @@ class Task:
             c.hook_add(UC_HOOK_CODE, self.external, name, begin=pc, end=pc)
         self.call('eq100_start_10011')
         check(c.reg_read(R0), HEAP)
+        self.start_task()
+
+    def start_task(self):
+        c = self.cpu
         c.reg_write(SP, STACK)
         c.reg_write(R0, HEAP)
         c.reg_write(LR, STOP)
         c.reg_write(PC, self.task)
+        before = self.now
         self.step()
-        check(self.now, 2500)
+        check(self.now-before, 2500)
 
     def call(self, symbol, *args):
         c = self.cpu

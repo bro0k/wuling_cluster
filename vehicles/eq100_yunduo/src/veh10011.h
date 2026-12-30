@@ -28,6 +28,8 @@ void eq100_feed_init(eq100_feed *feed);
 void eq100_ingest(eq100_feed *feed, const uint8_t *payload, size_t len, uint32_t tick);
 
 /* 由 q100_port.inc 提供。接收回调须使用同一生产者任务。 */
+eq100_feed *eq100_prepare_feed(void);
+bool eq100_start_feed(eq100_feed *feed);
 eq100_feed *eq100_start_10011(void);
 void eq100_on_oem_frame(eq100_feed *feed, const uint8_t *payload, size_t len);
 

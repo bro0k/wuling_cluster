@@ -22,7 +22,7 @@
 [接收与发送核心](src/veh10011.c) 和 [Q100 端口层](src/q100_port.inc) 分离。端口层引用同车型 [SR 388e8a4](https://github.com/dangweisheng/eq100-sr-instrument/blob/388e8a4/instrument/src/vid10010_q100.c) 已定义的 FN_* 和 FR_* 接口。没有移植其他车型的内存地址。
 
 1. 在拥有这些平台声明的编译单元内包含一次 `q100_port.inc`，同时编译 src 下的四个 C 文件。无标准库构建使用 `-ffreestanding -fno-builtin -nostdlib` 及 eq100_memory.c。已有 libc 的平台可省略该文件。需要 ARMv7 支持无锁 32 位原子交换。
-2. 在 NCM 初始化后、接收任务使用句柄前调用一次 `eq100_start_10011()`。保存返回的 eq100_feed 指针到该实例的接收上下文，失败返回 NULL。初始化完成后再跨任务发布句柄。不得将未初始化的句柄共享给原厂任务。
+2. 原厂 UART 可能先于网络启动。台架在接收前调用 `eq100_prepare_feed()`，网络就绪后调用一次 `eq100_start_feed(feed)`。若网络先于 UART 就绪，也可使用一次性入口 `eq100_start_10011()`。保存准备函数或一次性入口返回的 eq100_feed 指针，分配失败返回 NULL。分步启动网络失败时，不得释放已发布的接收句柄。初始化完成后再跨任务发布句柄。不得将未初始化的句柄共享给原厂任务。
 3. 在同一个 UART 接收任务内，完成 CRC 与消息分发后、复用输入缓冲区前调用 `eq100_on_oem_frame(feed, payload, len)`。payload 首字节为 10 或 11（十六进制），len 含消息号，取本次实际长度。上限按原厂分别截到 124 和 20 字节。只提交一次，不从 UI 更新循环重报。数据源断开时调用 `eq100_on_oem_frame(feed, NULL, 0)`。此接口不用于中断或多生产者。
 4. 保留原厂接收、复制、UI 和原有视频任务的执行流程。仅在实时发送服务已完成集成并可用时才声明 10011 能力。不能以旧 SR 的 HELLO 能力位证明服务在线。
 
