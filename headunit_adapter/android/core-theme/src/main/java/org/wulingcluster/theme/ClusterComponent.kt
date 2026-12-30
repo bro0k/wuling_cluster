@@ -170,14 +170,12 @@ internal fun ClusterComponent.changed(a: StandardVehicleState, b: StandardVehicl
                 (usesRoad && (a.speedKmh != b.speedKmh || a.gear != b.gear || a.gearValid != b.gearValid))
         CRUISE -> a.driverAssist != b.driverAssist
         ALERTS -> a.faultPopupId != b.faultPopupId || a.adasPopupId != b.adasPopupId ||
-            L31AuroraWingLogic.isCritical(a) != L31AuroraWingLogic.isCritical(b) ||
-            L31AuroraWingLogic.hasAlert(a) != L31AuroraWingLogic.hasAlert(b)
+            L31AuroraWingLogic.panelAlerts(a) != L31AuroraWingLogic.panelAlerts(b)
         DRIVER_ASSIST -> a.driverAssist != b.driverAssist || a.adasPopupId != b.adasPopupId
         INDICATOR, SAFETY_BAR -> a.lampStripChanged(b) || a.autoHighBeamMode != b.autoHighBeamMode ||
             a.gear != b.gear || a.gearValid != b.gearValid || a.clockText != b.clockText ||
             a.brakeYellowActive != b.brakeYellowActive || a.unknownLampState != b.unknownLampState
-        TIRE_STATUS -> !a.tireKpa.contentEquals(b.tireKpa) || !a.tireTempC.contentEquals(b.tireTempC) ||
-            !a.tireAlert.contentEquals(b.tireAlert) || a.lampStripChanged(b)
+        TIRE_STATUS -> a.tireDataChanged(b) || a.hasLamp("tire_pressure") != b.hasLamp("tire_pressure")
         POWER_STATE -> a.driveMode != b.driveMode || a.powertrain != b.powertrain ||
             a.hybridMode != b.hybridMode || a.driveStatusText() != b.driveStatusText()
         ENERGY, RANGE -> a.evRangeKm != b.evRangeKm || a.fuelRangeKm != b.fuelRangeKm ||

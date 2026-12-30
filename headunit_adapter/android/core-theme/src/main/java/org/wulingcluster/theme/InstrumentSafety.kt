@@ -116,23 +116,18 @@ internal class InstrumentSafety {
     }
 
     private fun Canvas.alerts(s: StandardVehicleState) {
-        val critical = L31AuroraWingLogic.isCritical(s)
-        val warning = L31AuroraWingLogic.hasAlert(s)
+        val mask = VehicleAlerts.criticalMask(s)
+        val critical = mask != 0L
+        val warning = critical || VehicleAlerts.tireWarning(s)
         val vehicle = s.faultPopupId > 0 || warning
         val assist = s.adasPopupId > 0
         if (vehicle) {
             val message = when {
                 s.faultPopupId > 0 -> s.faultPopupText ?: "未收录的车辆提示 #${s.faultPopupId}"
-                critical -> "紧急整车故障"
-                else -> "胎压异常"
+                else -> VehicleAlerts.summary(mask)
             }
             // 弹窗可能是普通状态提示。并发告警仍需有独立的可读标记，不能只依赖颜色。
-            val badge = when {
-                s.faultPopupId <= 0 -> "车辆提示"
-                critical -> "紧急整车故障"
-                warning -> "胎压异常"
-                else -> "车辆提示"
-            }
+            val badge = if (s.faultPopupId > 0 && warning) VehicleAlerts.summary(mask) else "车辆提示"
             popup(if (assist) 30f else 60f, badge, message, if (critical) p.red else p.amber)
         }
         if (assist) {
@@ -146,7 +141,17 @@ internal class InstrumentSafety {
         PriorityRegions.mark(this, 0f, cy - 28f, 520f, cy + 28f)
         box(0f, cy - 28f, 520f, 56f, p.chip, 10f)
         box(0f, cy - 22f, 4f, 44f, color, 2f)
-        label(title, 58f, cy, 18f, 88f, color, true)
+        if (title.length <= 5) {
+            label(title, 58f, cy, 18f, 94f, color, true)
+        } else {
+            val cut = when {
+                title.startsWith("12V ") -> 4
+                title.startsWith("冷却液") -> 3
+                else -> 4
+            }
+            label(title.take(cut).trimEnd(), 58f, cy - 10f, 16f, 94f, color, true)
+            label(title.drop(cut), 58f, cy + 10f, 16f, 94f, color, true)
+        }
         box(110f, cy - 16f, 1f, 32f, p.div)
         val split = message.indexOf('\n')
         if (split < 0) {
@@ -159,11 +164,10 @@ internal class InstrumentSafety {
 
     private fun Canvas.tires(s: StandardVehicleState) {
         box(0f, 0f, 352f, 210f, p.body, 14f)
-        val critical = L31AuroraWingLogic.isCritical(s)
-        val warning = L31AuroraWingLogic.hasAlert(s)
-        val title = if (critical) "紧急整车故障" else if (warning) "胎压异常" else "轮胎状态"
-        if (warning || critical) PriorityRegions.mark(this, 14f, 8f, 153f, 35f)
-        label(title, 15f, 21f, 18f, 238f, if (critical) p.red else if (warning) p.amber else p.ink,
+        val warning = VehicleAlerts.tireWarning(s)
+        val title = if (warning) "胎压异常" else "轮胎状态"
+        if (warning) PriorityRegions.mark(this, 14f, 8f, 153f, 35f)
+        label(title, 15f, 21f, 18f, 238f, if (warning) p.amber else p.ink,
             true, Paint.Align.LEFT)
         label("kPa / °C", 337f, 21f, 15f, 84f, p.sub, align = Paint.Align.RIGHT)
         // 俯视轮位示意图。颜色来自与官方主题相同的单轮状态判断。
@@ -174,8 +178,8 @@ internal class InstrumentSafety {
         for (i in wheels.indices) {
             val left = i % 2 == 0
             val bad = L31AuroraWingLogic.isTireAbnormal(s, i)
-            val kpa = s.tireKpa.getOrNull(i) ?: 0
-            val temp = s.tireTempC.getOrNull(i)
+            val kpa = s.tirePressureKpa(i)
+            val temp = s.tireTemperatureC(i)
             val x = if (left) 10f else 224f
             val y = if (i < 2) 44f else 125f
             if (bad) PriorityRegions.mark(this, if (left) 10f else 203f, y,
@@ -189,7 +193,7 @@ internal class InstrumentSafety {
                 box(x + 13f, y + 38f, 4f, 13f, p.amber, 2f)
                 drawCircle(x + 15f, y + 57f, 2.5f, brush)
             }
-            label(if (kpa > 0) kpa.toString() else "—", x + (if (bad) 66f else 59f), y + 49f,
+            label(kpa?.toString() ?: "—", x + (if (bad) 66f else 59f), y + 49f,
                 30f, if (bad) 80f else 88f, if (bad) p.amber else p.ink, true)
         }
     }

@@ -172,8 +172,8 @@ object Signals {
             else -> {
                 val i = key.lastOrNull()?.digitToIntOrNull() ?: -1
                 when {
-                    key.startsWith("tire_kpa_") -> s.tireKpa.getOrNull(i)?.toFloat()
-                    key.startsWith("tire_temp_") -> s.tireTempC.getOrNull(i)?.toFloat()
+                    key.startsWith("tire_kpa_") -> s.tirePressureKpa(i)?.toFloat()
+                    key.startsWith("tire_temp_") -> s.tireTemperatureC(i)?.toFloat()
                     else -> InstrumentSignals.number(key, s)
                 }
             }

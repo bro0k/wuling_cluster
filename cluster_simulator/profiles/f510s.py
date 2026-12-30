@@ -227,7 +227,7 @@ class F510SVehicleModel:
 
         for i in range(4):
             kpa = max(0, min(350, int(self.tire_kpa[i])))
-            raw_p = max(0, min(255, int(round(kpa * 100.0 / 137.0))))
+            raw_p = (kpa * 100 + 69) // 138  # F510S/C 每格 1.38 kPa，取最近原码
             buf[0x4A + i] = raw_p
 
         idx = self.tire_mux_idx & 0x03

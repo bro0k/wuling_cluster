@@ -101,8 +101,13 @@ object RuntimeSignals {
     /** 故障灯位图，保留原始位号，不代表诊断故障码（DTC）。 */
     fun faultCodes(s: StandardVehicleState): String = words(s.lampWord1 and FAULT_W1, s.lampWord2 and FAULT_W2)
 
-    fun faultActive(s: StandardVehicleState): Float =
-        if ((s.lampWord1 and FAULT_W1) != 0L || (s.lampWord2 and FAULT_W2) != 0L) 1f else 0f
+    /** 条件绑定使用经驻车充电判断的告警，诊断位图 faultCodes 仍输出实际亮灯。 */
+    fun faultActive(s: StandardVehicleState): Float {
+        val check = VehicleAlerts.chargingCheckMask(s)
+        val w1 = s.lampWord1 and FAULT_W1 and (check and VehicleAlerts.BATTERY_W1).inv()
+        val w2 = s.lampWord2 and FAULT_W2 and (check and (VehicleAlerts.ENGINE_W2 or VehicleAlerts.OIL_W2)).inv()
+        return if (w1 != 0L || w2 != 0L) 1f else 0f
+    }
 }
 
 /** One immutable signal projection. Retain the old numeric values for incremental gauge damage. */

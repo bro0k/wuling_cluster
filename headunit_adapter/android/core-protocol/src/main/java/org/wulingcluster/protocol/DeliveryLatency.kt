@@ -20,6 +20,9 @@ data class CriticalKey internal constructor(
     val gear: String,
     val gearValid: Boolean,
     private val modelId: String,
+    private val powertrainCode: Int?,
+    private val vehicleFresh: Boolean?,
+    private val tirePageUnavailable: Boolean,
     private val abnormalWheels: Int,
     private val tireAlerts: List<Int>,
     private val lamps: List<String>,
@@ -28,7 +31,7 @@ data class CriticalKey internal constructor(
 fun StandardVehicleState.criticalKey() = CriticalKey(
     lampWord1, lampWord2, carBodyWord, brakeRedActive, brakeYellowActive, unknownLampState,
     autoHighBeamMode, hdcState, adasCollisionState, faultPopupId, adasPopupId, driverAssist,
-    gear, gearValid, modelId,
+    gear, gearValid, modelId, powertrainCode, vehicleFresh, tirePageUnavailable,
     (0..3).fold(0) { mask, wheel -> if (isTireAbnormal(wheel)) mask or (1 shl wheel) else mask },
     tireAlert.toList(), activeLamps.toList(),
 )

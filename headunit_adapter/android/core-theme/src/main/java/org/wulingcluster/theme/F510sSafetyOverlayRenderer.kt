@@ -1144,11 +1144,14 @@ object F510sSafetyOverlayRenderer {
             val row = i / 2
             val x0 = left + col * (cellW + gap)
             val y0 = gridT + row * (cellH + gap)
-            val kpa = state.tireKpa.getOrElse(i) { 0 }
-            val tempC = state.tireTempC.getOrElse(i) { 0 }
-            val alert = state.tireAlert.getOrElse(i) { 0 }
-            val isSevere = alert > 0 || (kpa in 1..199)
-            val isWarn = !isSevere && (kpa in 200..214 || kpa > 295)
+            val kpa = state.tirePressureKpa(i)
+            val tempC = state.tireTemperatureC(i)?.let { "$it°C" } ?: "—"
+            // F510 仪表按单轮状态着色。其他车型保留原先的分级提示。
+            val isSevere = if (state.usesOemTireAlerts) {
+                state.modelId == "F510C" && state.isTireAbnormal(i)
+            } else state.isTireCodeAlert(i) || (kpa != null && kpa < 200)
+            val isWarn = !isSevere && (state.isTireAbnormal(i) ||
+                (!state.usesOemTireAlerts && kpa != null && kpa in 200..214))
             if (isSevere || isWarn) PriorityRegions.mark(canvas, x0 - 1f, y0 - 1f, x0 + cellW + 1f, y0 + cellH + 1f)
             val accentColor = when {
                 isSevere -> COLOR_M_RED
@@ -1179,19 +1182,19 @@ object F510sSafetyOverlayRenderer {
             s.text.typeface = s.normalTypeface
             s.text.textSize = 11f
             s.text.color = COLOR_TEXT_MUTED
-            canvas.drawText("${tempC}°C", x0 + cellW - 10f, y0 + 18f, s.text)
+            canvas.drawText(tempC, x0 + cellW - 10f, y0 + 18f, s.text)
 
             s.text.textAlign = Paint.Align.LEFT
             s.text.typeface = s.boldTypeface
             s.text.textSize = 24f
             s.text.color = accentColor
-            val kpaStr = if (kpa > 0) kpa.toString() else "--"
+            val kpaStr = kpa?.toString() ?: "—"
             canvas.drawText(kpaStr, x0 + 10f, y0 + cellH - 12f, s.text)
             val kw = s.text.measureText(kpaStr)
             s.text.textSize = 11f
             s.text.typeface = s.normalTypeface
             s.text.color = COLOR_TEXT_MUTED
-            canvas.drawText("kPa", x0 + 14f + kw, y0 + cellH - 12f, s.text)
+            if (kpa != null) canvas.drawText("kPa", x0 + 14f + kw, y0 + cellH - 12f, s.text)
         }
     }
 

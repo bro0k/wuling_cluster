@@ -222,14 +222,18 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             canvas.bodyRegion(regions, L31Regions.bay, bundle) {
                 val navMusic = isNavVectorMode && bayMode == L31RightBayMode.MUSIC && musicState != null
                 if (!navMusic) bayLyrics.reset()
-                val warning = L31AuroraWingLogic.hasAlert(state)
+                val critical = VehicleAlerts.criticalMask(state)
+                val tires = VehicleAlerts.tireWarning(state)
                 when (bayMode) {
-                    L31RightBayMode.ALERT_S5, L31RightBayMode.TPMS -> drawTires(canvas, state, p.m5, alert = warning)
+                    L31RightBayMode.ALERT_S5 -> if (critical != 0L) {
+                        drawFaultDetails(canvas, state, p.m5, critical, tires)
+                    } else drawTires(canvas, state, p.m5, alert = tires)
+                    L31RightBayMode.TPMS -> drawTires(canvas, state, p.m5, alert = tires, critical = critical)
                     L31RightBayMode.MUSIC -> drawMusicBayLocked(canvas, musicState, elapsedMs, frozen, bundle, navMusic)
                     L31RightBayMode.TRIP -> drawTripBayLocked(canvas, state, bundle)
                 }
-                if (warning && (bayMode == L31RightBayMode.TRIP || bayMode == L31RightBayMode.MUSIC)) {
-                    drawBayReminder(canvas, p.m5, L31AuroraWingLogic.isCritical(state))
+                if ((critical != 0L || tires) && (bayMode == L31RightBayMode.TRIP || bayMode == L31RightBayMode.MUSIC)) {
+                    drawBayReminder(canvas, p.m5, critical)
                 }
                 navLyricsScrolling = navMusic && bayLyrics.isScrolling
             }
@@ -1148,8 +1152,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             )
             canvas.drawText(if (al) "${WHEEL_NAMES[i]} 异常" else WHEEL_NAMES[i], edgeX, top + 18f, scratch.text)
 
-            val kpa = state.tireKpa.getOrElse(i) { 0 }
-            val kpaStr = if (kpa > 0) kpa.toString() else "—"
+            val kpaStr = state.tirePressureKpa(i)?.toString() ?: "—"
             val kpaColor = if (al) p.warning else p.textPrimary
             if (rightAlign) {
                 drawRightValUnit(canvas, kpaStr, " kPa", edgeX, top + 47f, 26f, true, kpaColor, 14f, p.textMuted)
@@ -1161,7 +1164,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                 canvas.drawText(" kPa", edgeX + vw, top + 47f, scratch.text)
             }
 
-            val temp = state.tireTempC.getOrElse(i) { 0 }
+            val temp = state.tireTemperatureC(i)?.let { "$it°C" } ?: "—"
             setTextStyle(
                 scratch.text,
                 16f,
@@ -1170,7 +1173,7 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
                 align = if (rightAlign) Paint.Align.RIGHT else Paint.Align.LEFT,
                 tabular = true,
             )
-            canvas.drawText("${temp}°C", edgeX, top + 68f, scratch.text)
+            canvas.drawText(temp, edgeX, top + 68f, scratch.text)
         }
         scratch.text.fontFeatureSettings = null
     }
@@ -1375,14 +1378,42 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         }
     }
 
-    /** 只占标题右侧，避开行程标题和下方的封面、歌名。手动翻页不清除仍在生效的告警。 */
-    private fun drawBayReminder(canvas: Canvas, p: M5Tokens, critical: Boolean) {
-        val color = if (critical) p.red else p.amber
-        val x = if (critical) 1036f else 1144f
+    /** 只列出现有灯位能确认的名称。最多九项关键灯和一项胎压告警。 */
+    private fun drawFaultDetails(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, mask: Long, tires: Boolean) {
+        val names = VehicleAlerts.criticalNames(mask)
+        val count = names.size + if (tires) 1 else 0
+        PriorityRegions.mark(canvas, 936f, 230f, 1240f, 450f)
+        canvas.box(936f, 230f, 304f, 220f, alpha(p.red, .075f), 6f)
+        canvas.warning(952f, 251f, p.red, p.day)
+        canvas.label("车辆警报", 974f, 258f, 22f, p.red, true)
+        canvas.label("${count} 项", 1228f, 257f, 16f, p.sub, align = Paint.Align.RIGHT)
+        canvas.box(946f, 270f, 284f, 1f, alpha(p.red, .34f))
+        val twoColumns = count > 4
+        val rows = if (twoColumns) (count + 1) / 2 else count
+        val height = 140f / rows
+        val size = if (twoColumns) 18f else if (rows == 1) 32f else 24f
+        for (i in 0 until count) {
+            val tireRow = i == names.size
+            val text = if (!tireRow) names[i] else {
+                val wheels = (0..3).filter { state.isTireAbnormal(it) }
+                if (wheels.isEmpty() || twoColumns && wheels.size > 1) "胎压异常"
+                else "胎压异常 " + wheels.joinToString(" ") { WHEEL_NAMES[it] }
+            }
+            val row = if (twoColumns) i / 2 else i
+            val x = if (!twoColumns) 1088f else if (i % 2 == 0) 1014f else 1162f
+            canvas.label(text, x, 271f + (row + .5f) * height + size * .34f, size,
+                if (tireRow) p.amber else p.ink, true, Paint.Align.CENTER, if (twoColumns) 138f else 280f)
+        }
+        canvas.label("请安全停车，留意原车提示", 1088f, 437f, 17f, p.red, true, Paint.Align.CENTER)
+    }
+
+    /** 只占标题右侧，手动翻页不清除仍在生效的告警。 */
+    private fun drawBayReminder(canvas: Canvas, p: M5Tokens, mask: Long) {
+        val color = if (mask != 0L) p.red else p.amber
+        val x = if (mask != 0L) 1044f else 1144f
         PriorityRegions.mark(canvas, x - 13f, 231f, 1240f, 258f)
         canvas.warning(x, 245f, color, p.day)
-        canvas.label(if (critical) "紧急故障 请靠边停车" else "胎压异常",
-            x + 18f, 252f, 18f, color, true, maxWidth = 1239f - x - 18f)
+        canvas.label(VehicleAlerts.summary(mask), x + 18f, 252f, 18f, color, true, maxWidth = 1239f - x - 18f)
     }
 
     private fun Canvas.warning(x: Float, y: Float, color: Int, day: Boolean) {
@@ -1400,22 +1431,19 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
         drawCircle(x, y + 6f, 1.8f, scratch.fill)
     }
 
-    private fun drawTires(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, alert: Boolean) {
+    private fun drawTires(canvas: Canvas, state: StandardVehicleState, p: M5Tokens, alert: Boolean, critical: Long = 0L) {
         if (alert) {
-            val critical = L31AuroraWingLogic.isCritical(state)
-            val color = if (critical) p.red else p.amber
-            PriorityRegions.mark(canvas, 936f, 230f, if (critical) 1104f else 1060f, 263f)
-            PriorityRegions.mark(canvas, 936f, 418f, 1148f, 440f)
-            canvas.box(936f, 230f, 304f, 220f, alpha(color, .075f), 6f)
-            canvas.box(936f, 230f, 304f, 2f, color)
-            canvas.warning(948f, 249f, color, p.day)
-            canvas.label(if (critical) "紧急整车故障" else "胎压异常", 970f, 256f, 22f, color, true)
-            canvas.box(936f, 270f, 304f, 1f, alpha(color, .34f))
-            canvas.label(if (critical) "请安全靠边停车 · kPa" else "请检查全部异常轮位 · kPa", 936f, 435f, 16f, color)
-        } else {
-            canvas.label("轮胎状态", 936f, 253f, 18f, p.ink, true)
-            canvas.label("kPa", 1240f, 253f, 14f, p.sub, align = Paint.Align.RIGHT)
+            PriorityRegions.mark(canvas, 936f, 230f, 1030f, 263f)
+            PriorityRegions.mark(canvas, 936f, 418f, 1160f, 440f)
+            canvas.box(936f, 230f, 304f, 220f, alpha(p.amber, .075f), 6f)
+            canvas.box(936f, 270f, 304f, 1f, alpha(p.amber, .34f))
+            canvas.label("请检查轮胎压力 · kPa", 936f, 435f, 16f, p.amber)
         }
+        canvas.label(if (alert) "胎压异常" else "轮胎状态", 936f, 253f, 18f, if (alert) p.amber else p.ink, true)
+        if (critical != 0L) {
+            drawBayReminder(canvas, p, critical)
+            if (!alert) canvas.label("kPa", 1240f, 444f, 14f, p.sub, align = Paint.Align.RIGHT)
+        } else if (!alert) canvas.label("kPa", 1240f, 253f, 14f, p.sub, align = Paint.Align.RIGHT)
         val pad = if (alert) 10f else 0f
         for (i in 0..3) {
             val x = if (i % 2 == 0) 936f else 1098f
@@ -1429,11 +1457,11 @@ class L31AuroraWingRenderer private constructor(private val splitBackdrop: Boole
             }
             canvas.label(WHEEL_NAMES[i], x + pad, y + (if (alert) 20f else 18f), 14f, if (bad) p.amber else p.sub)
             if (bad) canvas.warning(x + pad + 46f, y + 14f, p.amber, p.day)
-            val kpa = state.tireKpa.getOrElse(i) { 0 }
-            canvas.label(if (kpa > 0) kpa.toString() else "—", x + pad, y + (if (alert) 47f else 53f),
+            val kpa = state.tirePressureKpa(i)?.toString() ?: "—"
+            canvas.label(kpa, x + pad, y + (if (alert) 47f else 53f),
                 if (alert) 22f else 28f, if (bad) p.amber else p.ink, true, maxWidth = 72f)
-            val temp = state.tireTempC.getOrNull(i)?.toString() ?: "—"
-            canvas.label("${temp}°C", x + 142f - pad, y + (if (alert) 46f else 52f),
+            val temp = state.tireTemperatureC(i)?.let { "$it°C" } ?: "—"
+            canvas.label(temp, x + 142f - pad, y + (if (alert) 46f else 52f),
                 if (alert) 13f else 15f, p.sub, align = Paint.Align.RIGHT, maxWidth = if (alert) 48f else 68f)
         }
     }

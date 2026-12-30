@@ -129,7 +129,10 @@ class TopicFilter(private val mask: Int, maxHz: Int) {
             return true
         if (
             mask and ClusterTopics.TPMS != 0 &&
-                (!a.tireKpa.contentEquals(b.tireKpa) ||
+                (a.modelId != b.modelId ||
+                    a.tirePageUnavailable != b.tirePageUnavailable ||
+                    a.hasLamp("tire_pressure") != b.hasLamp("tire_pressure") ||
+                    !a.tireKpa.contentEquals(b.tireKpa) ||
                     !a.tireAlert.contentEquals(b.tireAlert) ||
                     !a.tireTempC.contentEquals(b.tireTempC))
         )

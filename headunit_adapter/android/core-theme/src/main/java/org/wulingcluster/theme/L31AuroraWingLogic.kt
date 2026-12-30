@@ -217,17 +217,6 @@ object L31AuroraWingLogic {
     val BAY_LYRIC_BASELINES_Y = floatArrayOf(383f, 426f)
     val S2_LYRIC_BASELINES_Y = floatArrayOf(313f, 348f, 381f)
 
-    private val CRITICAL_FAULT_KEYS = listOf(
-        "thermal_runaway",
-        "vehicle_fault",
-        "insulated_fault",
-        "eng_oil_prs",
-        "water_overheat",
-        "motor_overheat",
-        "batt_12v_fault",
-        "airbag",
-    )
-
     /** 判定次级/致命告警。 */
     fun evaluateAlertState(state: StandardVehicleState): L31AlertState {
         val crit = isCritical(state)
@@ -241,21 +230,18 @@ object L31AuroraWingLogic {
     }
 
     internal fun isCritical(state: StandardVehicleState): Boolean =
-        state.brakeRedActive || CRITICAL_FAULT_KEYS.any { state.hasLamp(it) }
+        VehicleAlerts.criticalMask(state) != 0L
 
     internal fun isTireAbnormal(state: StandardVehicleState, index: Int): Boolean =
         state.isTireAbnormal(index)
 
     fun hasAlert(state: StandardVehicleState): Boolean =
-        isCritical(state) || state.hasLamp("tire_pressure") || (0..3).any { isTireAbnormal(state, it) }
+        isCritical(state) || VehicleAlerts.tireWarning(state)
 
     /** 低位为红制动、胎压总灯及各关键灯；从第 16 位开始每轮 9 位。仅用于识别新增告警。 */
     fun panelAlerts(state: StandardVehicleState): Long {
-        var flags = if (state.brakeRedActive) 1L else 0L
+        var flags = VehicleAlerts.criticalMask(state)
         if (state.hasLamp("tire_pressure")) flags = flags or 2L
-        for (i in CRITICAL_FAULT_KEYS.indices) {
-            if (state.hasLamp(CRITICAL_FAULT_KEYS[i])) flags = flags or (4L shl i)
-        }
         for (wheel in 0..3) {
             flags = flags or (state.tireWarningFlags(wheel).toLong() shl (16 + 9 * wheel))
         }

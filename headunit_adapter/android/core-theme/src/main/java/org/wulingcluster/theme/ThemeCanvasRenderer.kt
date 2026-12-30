@@ -1666,13 +1666,18 @@ class ThemeCanvasRenderer {
                     val warn = L31AuroraWingLogic.isTireAbnormal(state, i)
                     if (warn) PriorityRegions.mark(canvas, pts[i].first - 74f, pts[i].second - 29f,
                         pts[i].first + 74f, pts[i].second + 28f)
-                    textPaint.color = if (warn) 0xFFEF4444.toInt() else fg
+                    textPaint.color = when {
+                        !warn -> fg
+                        state.modelId == "F510S" -> F510sSafetyOverlayRenderer.COLOR_SEMANTIC_AMBER
+                        else -> 0xFFEF4444.toInt()
+                    }
                     textPaint.textSize = 26f
-                    val pressure = state.tireKpa[i].takeIf { it > 0 }?.toString() ?: "—"
-                    canvas.drawText("$pressure kPa", pts[i].first, pts[i].second, textPaint)
+                    val pressure = state.tirePressureKpa(i)?.let { "$it kPa" } ?: "—"
+                    canvas.drawText(pressure, pts[i].first, pts[i].second, textPaint)
                     textPaint.color = sub
                     textPaint.textSize = 14f
-                    canvas.drawText("${labels[i]} · ${state.tireTempC[i]}°C", pts[i].first, pts[i].second + 24f, textPaint)
+                    val temperature = state.tireTemperatureC(i)?.let { "$it°C" } ?: "—"
+                    canvas.drawText("${labels[i]} · $temperature", pts[i].first, pts[i].second + 24f, textPaint)
                 }
             }
             4 -> {

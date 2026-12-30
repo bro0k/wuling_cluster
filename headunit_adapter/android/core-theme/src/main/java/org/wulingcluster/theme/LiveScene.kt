@@ -427,10 +427,9 @@ class LiveScene(val theme: ThemePackage) {
             val stage = L31AuroraWingLogic.resolveStageMode(s, prefs, true, media)
             L31AuroraWingLogic.displayedBay(s, stage, prefs, media, true)
         }
-        // 手动翻离告警后，音乐/行程内容不变时也要及时更新或清除标题旁的警示。
+        // 同级故障互换时文案也会改变，手动翻到音乐或行程后同样要更新标题旁的提醒。
         val reminderChanged = bayVisible && old != null && old !== s &&
-            (L31AuroraWingLogic.hasAlert(old) != L31AuroraWingLogic.hasAlert(s) ||
-                L31AuroraWingLogic.isCritical(old) != L31AuroraWingLogic.isCritical(s))
+            L31AuroraWingLogic.panelAlerts(old) != L31AuroraWingLogic.panelAlerts(s)
         val paletteChanged = visualPrefs.colorTone != prefs.colorTone ||
             visualPrefs.followVehicleDayNight != prefs.followVehicleDayNight ||
             visualPrefs.manualDayMode != prefs.manualDayMode
@@ -596,10 +595,7 @@ class LiveScene(val theme: ThemePackage) {
             if (a.modelId != b.modelId || a.driveModeDisplay.paletteKey != b.driveModeDisplay.paletteKey) return true
             return when (bayMode) {
                 L31RightBayMode.TRIP -> ClusterComponent.TRIP.changed(a, b)
-                L31RightBayMode.TPMS, L31RightBayMode.ALERT_S5 ->
-                    !a.tireKpa.contentEquals(b.tireKpa) || !a.tireTempC.contentEquals(b.tireTempC) ||
-                        !a.tireAlert.contentEquals(b.tireAlert) ||
-                        L31AuroraWingLogic.isCritical(a) != L31AuroraWingLogic.isCritical(b)
+                L31RightBayMode.TPMS, L31RightBayMode.ALERT_S5 -> a.tireDataChanged(b)
                 else -> false
             }
         }
@@ -647,10 +643,7 @@ class LiveScene(val theme: ThemePackage) {
                         a.powertrain != b.powertrain ||
                         a.powerKw != b.powerKw ||
                         a.tripKm != b.tripKm
-                2 ->
-                    !a.tireKpa.contentEquals(b.tireKpa) ||
-                        !a.tireTempC.contentEquals(b.tireTempC) ||
-                        !a.tireAlert.contentEquals(b.tireAlert)
+                2 -> a.tireDataChanged(b)
                 4 -> a.adasPopupId != b.adasPopupId
                 else ->
                     a.modelId != b.modelId ||

@@ -8,6 +8,13 @@ internal fun StandardVehicleState.lampStripChanged(other: StandardVehicleState):
     activeLamps != other.activeLamps || brakeRedActive != other.brakeRedActive ||
         hdcState != other.hdcState || adasCollisionState != other.adasCollisionState
 
+/** 同一份原始胎压数据可能因车型、失联或整页无效位发生变化而改变显示。 */
+internal fun StandardVehicleState.tireDataChanged(other: StandardVehicleState): Boolean =
+    modelId != other.modelId || vehicleFresh != other.vehicleFresh ||
+        tirePageUnavailable != other.tirePageUnavailable ||
+        !tireKpa.contentEquals(other.tireKpa) || !tireTempC.contentEquals(other.tireTempC) ||
+        !tireAlert.contentEquals(other.tireAlert)
+
 /** A binding may depend on several fields. Pages and day/night changes force a fresh projection. */
 internal enum class Input {
     SPEED,
@@ -102,12 +109,7 @@ internal enum class Input {
             if (a.driveMode != b.driveMode || a.powertrain != b.powertrain) bits = bits or MODE.bit
             if (a.gear != b.gear || a.gearValid != b.gearValid) bits = bits or GEAR.bit
             if (a.clockText != b.clockText) bits = bits or CLOCK.bit
-            if (
-                !a.tireKpa.contentEquals(b.tireKpa) ||
-                    !a.tireTempC.contentEquals(b.tireTempC) ||
-                    !a.tireAlert.contentEquals(b.tireAlert)
-            )
-                bits = bits or TIRES.bit
+            if (a.tireDataChanged(b)) bits = bits or TIRES.bit
             if (a.lampStripChanged(b)) bits = bits or LAMPS.bit
             if (a.lampWord1 != b.lampWord1 || a.lampWord2 != b.lampWord2) bits = bits or LAMPS.bit
             if (
@@ -120,7 +122,10 @@ internal enum class Input {
                     a.hevOdoKm != b.hevOdoKm
             )
                 bits = bits or CARD.bit
-            if (InstrumentSignals.changed(a, b)) bits = bits or EXTRA.bit
+            // 挡位、起步也可能结束充电自检。仅掩码变化时通知告警绑定，不订阅每次车速变化。
+            if (InstrumentSignals.changed(a, b) ||
+                VehicleAlerts.chargingCheckMask(a) != VehicleAlerts.chargingCheckMask(b)
+            ) bits = bits or EXTRA.bit
             return bits
         }
     }

@@ -225,7 +225,7 @@ object InstrumentSignals {
         for ((i, title) in wheels.withIndex()) {
             add(Measure("tire_alert_code_$i", "${title}轮胎原车告警码") { tireAlert.getOrNull(i) })
             add(Measure("tire_warning_flags_$i", "${title}轮胎综合告警位") {
-                if (i in tireKpa.indices && i in tireAlert.indices) tireWarningFlags(i) else null
+                tireWarningFlags(i).takeIf { it != 0 || tirePressureKpa(i) != null }
             })
         }
         for (part in body) {
@@ -267,7 +267,7 @@ object InstrumentSignals {
             add(Field<StandardVehicleState>("tire_alert_$i", "${title}轮胎告警") {
                 when {
                     L31AuroraWingLogic.isTireAbnormal(this, i) -> "异常"
-                    tireKpa.getOrElse(i) { 0 } <= 0 -> null
+                    tirePressureKpa(i) == null -> null
                     else -> "正常"
                 }
             })
@@ -374,7 +374,7 @@ object InstrumentSignals {
 
         for ((i, title) in wheels.withIndex()) {
             rule("state:tire_alert_$i", "${title}轮胎异常") { L31AuroraWingLogic.isTireAbnormal(this, i) }
-            rule("state:tire_flag_$i", "${title}轮原车告警位有效") { tireAlert.getOrElse(i) { 0 } > 0 }
+            rule("state:tire_flag_$i", "${title}轮原车告警位有效") { isTireCodeAlert(i) }
         }
         for (part in body) {
             val label = "车模 · ${part.title}"

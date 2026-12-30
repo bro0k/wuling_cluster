@@ -45,6 +45,7 @@ internal fun partialRegion(
             adasCollisionState = b.adasCollisionState, brakeRedActive = b.brakeRedActive,
             brakeYellowActive = b.brakeYellowActive, unknownLampState = b.unknownLampState,
             tireKpaValues = b.tireKpaValues, tireTempValues = b.tireTempValues, tireAlertValues = b.tireAlertValues,
+            panelAlerts = b.panelAlerts, tireReadingsUnavailable = b.tireReadingsUnavailable,
             navVisibleVersion = b.navVisibleVersion, navLightRemainingSec = b.navLightRemainingSec,
             navSafetyAlertHash = b.navSafetyAlertHash, navTrafficLightItemsHash = b.navTrafficLightItemsHash,
             navCarBodyWord = b.navCarBodyWord, navWorkingIndicator = b.navWorkingIndicator,
@@ -82,7 +83,8 @@ internal fun partialRegion(
         // navCarBodyWord above. All other lamp transitions may switch to a warning panel.
         val panelLampChange = lamps && !onlyTurnChange(a, b)
         if (panelLampChange || a.tireKpaValues != b.tireKpaValues || a.tireTempValues != b.tireTempValues ||
-            a.tireAlertValues != b.tireAlertValues
+            a.tireAlertValues != b.tireAlertValues || a.panelAlerts != b.panelAlerts ||
+            a.tireReadingsUnavailable != b.tireReadingsUnavailable
         ) mask = mask or BAY or CENTER
     }
     // LEFT 已包含功率区，混合变化只恢复和绘制一次。

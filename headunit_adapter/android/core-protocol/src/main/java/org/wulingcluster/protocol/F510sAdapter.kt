@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.wulingcluster.sdk.DriverAssistState
+import org.wulingcluster.sdk.F510Tpms
 import org.wulingcluster.sdk.StandardVehicleState
 
 internal const val DEVICE_INFO_SOURCE = "MSG_DEVICE_INFO(0x03)"
@@ -99,7 +100,7 @@ class F510sAdapter(
     private val latency = DeliveryMonitor()
     private val videoGate = VideoAckGate()
 
-    // 胎温四轮轮询缓存与上一帧车况
+    // 上一帧车况
     private var previousPayload: ByteArray? = null
     private var previousSelection: String? = null
     private val pageTracker = InstrumentPageTracker(pageCycleStore)
@@ -110,7 +111,6 @@ class F510sAdapter(
     private val controlPages = NativePageBurst()
     private val vehiclePages = NativePageBurst()
     private var disallowedUntil = Long.MIN_VALUE
-    private val tireTempCache = intArrayOf(25, 25, 25, 25)
 
     // 发送帧率统计
     private var fpsWindowStart = 0L
@@ -502,7 +502,6 @@ class F510sAdapter(
         }
         telemetry.reset(keepTick = !disconnect)
         stopSession()
-        tireTempCache.fill(25)
         updateLink {
             it.copy(
                 vehicleFresh = false,
@@ -1056,14 +1055,6 @@ class F510sAdapter(
                 (tpmsAlertWord ushr 8) and 0x7,
                 (tpmsAlertWord ushr 11) and 0x7,
             )
-        val tireKpa =
-            IntArray(4) { i ->
-                val raw = p10.get(0x4A + i).toInt() and 0xFF
-                (raw * 137 + 50) / 100
-            }
-        val muxIdx = p10.get(0x4E).toInt() and 0x03
-        val rawTemp = p10.get(0x4F).toInt() and 0xFF
-        tireTempCache[muxIdx] = (rawTemp * 65 + 50) / 100 - 40
         val modeAndHighBeamByte = p10.get(0x68).toInt() and 0xFF
         val themeDark = (modeAndHighBeamByte and 0x3F) == 1
         val autoHighBeamMode = (modeAndHighBeamByte ushr 6) and 0x03
@@ -1134,9 +1125,10 @@ class F510sAdapter(
 
         val device = linkRef.get().deviceInfo
         // 断线、超时或换车型时重新建立起点，避免跨车况周期推断按键。
-        val previousPage = old?.takeIf {
+        val previousVehicle = old?.takeIf {
             it.modelId == device.modelId && it.powertrainCode == powertrainCode && it.swVersion == swVersion
-        }?.curPage
+        }
+        val previousPage = previousVehicle?.curPage
         val threePages = device.modelId == "F510C" && powertrainCode == 0
         val cacheKey = if (previousPage == null) {
             InstrumentPageTracker.cacheKey(device.modelId, powertrainCode, swVersion)
@@ -1144,6 +1136,24 @@ class F510sAdapter(
         val direction = pageTracker.observe(previousPage, curPage, threePages, cacheKey)
         if (previousPage != null && direction != null) {
             listener.onPageKeyEvent(previousPage, curPage, direction)
+        }
+
+        val f510 = F510Tpms.supports(device.modelId)
+        val mux = p10.get(0x4E).toInt() and 0xFF
+        val tirePageUnavailable = f510 && (mux and 4) != 0
+        val tireKpa = IntArray(4)
+        val tireTempC = IntArray(4) { StandardVehicleState.NO_TIRE_TEMPERATURE }
+        for (i in 0..3) {
+            if (tirePageUnavailable || (f510 && !F510Tpms.hasReading(tireAlert[i]))) continue
+            val raw = p10.get(0x4A + i).toInt() and 0xFF
+            tireKpa[i] = if (f510) ((raw * 138 + 50) / 100).coerceAtMost(350) else (raw * 137 + 50) / 100
+            // 失联、无效轮位或整页无读数后，等当前轮位重新轮询，不能恢复上次温度。
+            if (i == (mux and 3)) {
+                val rawTemp = p10.get(0x4F).toInt() and 0xFF
+                tireTempC[i] = (rawTemp * 65 + 50) / 100 - 40
+            } else if (previousVehicle != null) {
+                tireTempC[i] = previousVehicle.tireTempC[i]
+            }
         }
 
         // F510C 2.05/2.26 未证实 HDC 位定义，保留 lampWord2 原值。
@@ -1198,7 +1208,8 @@ class F510sAdapter(
                 mcuVersionMajor = p11.get(0x0D).toInt() and 0xFF,
                 soundWord = if (assist != null) p10.getInt(0x50).toLong() and 0xFFFF_FFFFL else null,
                 tireKpa = tireKpa,
-                tireTempC = tireTempCache.copyOf(),
+                tireTempC = tireTempC,
+                tirePageUnavailable = tirePageUnavailable,
                 tireAlert = tireAlert,
                 lampWord1 = word1,
                 lampWord2 = word2,

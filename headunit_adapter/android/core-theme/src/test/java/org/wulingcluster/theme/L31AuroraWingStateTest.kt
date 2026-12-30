@@ -554,15 +554,15 @@ class L31AuroraWingStateTest {
         }
         assertTrue(L31AuroraWingLogic.evaluateAlertState(base.copy(brakeRedActive = true)).criticalFault)
 
-        // 胎压阈值边界：0(未上报) / 200..295 正常；1..199 / >295 / tireAlert>0 异常
+        // F510S 原车单轮状态均为 0，199 和 296 kPa 也不单凭数值报警。
         val boundaryTires = base.copy(
             tireKpa = intArrayOf(0, 199, 200, 296),
             tireAlert = intArrayOf(0, 0, 0, 0),
         )
         assertFalse(L31AuroraWingLogic.isTireAbnormal(boundaryTires, 0))
-        assertTrue(L31AuroraWingLogic.isTireAbnormal(boundaryTires, 1))
+        assertFalse(L31AuroraWingLogic.isTireAbnormal(boundaryTires, 1))
         assertFalse(L31AuroraWingLogic.isTireAbnormal(boundaryTires, 2))
-        assertTrue(L31AuroraWingLogic.isTireAbnormal(boundaryTires, 3))
+        assertFalse(L31AuroraWingLogic.isTireAbnormal(boundaryTires, 3))
 
         val exactUpperOk = base.copy(tireKpa = intArrayOf(295, 240, 240, 240), tireAlert = intArrayOf(0, 1, 0, 0))
         assertFalse(L31AuroraWingLogic.isTireAbnormal(exactUpperOk, 0))

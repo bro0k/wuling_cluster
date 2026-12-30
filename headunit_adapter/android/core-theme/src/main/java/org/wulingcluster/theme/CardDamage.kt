@@ -63,12 +63,10 @@ internal fun DirtyRects.card(w: ThemeWidget, a: StandardVehicleState, b: Standar
         }
         2 -> {
             for (i in 0..3) {
-                if (
-                    a.tireKpa[i] == b.tireKpa[i] &&
-                        a.tireTempC[i] == b.tireTempC[i] &&
-                        a.tireAlert[i] == b.tireAlert[i]
-                )
-                    continue
+                if (!modelChanged && a.tirePressureKpa(i) == b.tirePressureKpa(i) &&
+                    a.tireTemperatureC(i) == b.tireTemperatureC(i) &&
+                    a.isTireAbnormal(i) == b.isTireAbnormal(i)
+                ) continue
                 val x = cx + (w.width * if (i % 2 == 0) -.24f else .24f).toInt()
                 val y = cy + (w.height * if (i < 2) -.19f else .19f).toInt()
                 add(x - 104, y - 38, x + 104, y + 36)

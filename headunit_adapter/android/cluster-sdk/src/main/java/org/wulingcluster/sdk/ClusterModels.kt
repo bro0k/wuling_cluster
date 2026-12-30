@@ -100,6 +100,13 @@ data class LayerSpec(
     }
 }
 
+/** F510S / F510C 原厂胎压页按单轮状态显示，其他车型未确认此约定。 */
+object F510Tpms {
+    fun supports(modelId: String) = modelId == "F510S" || modelId == "F510C"
+    fun isAlert(code: Int) = code == 1 || code == 4
+    fun hasReading(code: Int) = code == 0 || isAlert(code)
+}
+
 /** 车型无关的归一化标准车况模型（由各车型 Adapter 解码输出） */
 data class StandardVehicleState(
     val modelId: String = "F510S",
@@ -158,22 +165,42 @@ data class StandardVehicleState(
     val instrumentSecond: Int? = null, // pkt11[0x0A]
     val mcuVersionMinor: Int? = null, // pkt11[0x0C]
     val mcuVersionMajor: Int? = null, // pkt11[0x0D]
+    val tirePageUnavailable: Boolean = false, // F510S/C pkt10[0x4E] bit 2，整页不显示数值
 ) {
     val rollingSwitch: Boolean? get() = pageStatusWord?.let { it and 0x20L != 0L }
     val pageStatusNumber: Int? get() = pageStatusWord?.let { ((it ushr 1) and 0x0FL).toInt() }
 
     fun hasLamp(key: String): Boolean = activeLamps.contains(key)
 
-    /** 低压、高压和原车 1..7 告警码各占一位。读数小幅变化不算新告警，0 不单独报低压。 */
+    val usesOemTireAlerts: Boolean get() = F510Tpms.supports(modelId)
+
+    private fun tireReadingAvailable(index: Int): Boolean =
+        vehicleFresh != false && !tirePageUnavailable && index in 0..3 &&
+            (!usesOemTireAlerts || F510Tpms.hasReading(tireAlert.getOrElse(index) { -1 }))
+
+    fun tirePressureKpa(index: Int): Int? =
+        if (tireReadingAvailable(index)) tireKpa.getOrNull(index)?.takeIf { it > 0 } else null
+
+    fun tireTemperatureC(index: Int): Int? =
+        if (tireReadingAvailable(index)) tireTempC.getOrNull(index)?.takeIf { it in -40..126 } else null
+
+    fun isTireCodeAlert(index: Int): Boolean {
+        if (vehicleFresh == false || tirePageUnavailable || index !in 0..3) return false
+        val code = tireAlert.getOrNull(index) ?: return false
+        return if (usesOemTireAlerts) F510Tpms.isAlert(code) else code > 0
+    }
+
+    /** 保留每个原车告警码的独立位，切换 1/4 时可识别新告警。数值阈值仅保留给旧规则车型。 */
     fun tireWarningFlags(index: Int): Int {
+        if (vehicleFresh == false || tirePageUnavailable || index !in 0..3) return 0
+        val codeFlag = if (isTireCodeAlert(index)) 1 shl (1 + tireAlert[index].coerceAtMost(7)) else 0
+        if (usesOemTireAlerts) return codeFlag
         val kpa = tireKpa.getOrElse(index) { 0 }
-        val pressure = when {
+        return codeFlag or when {
             kpa in 1..199 -> 1
             kpa > 295 -> 2
             else -> 0
         }
-        val code = tireAlert.getOrElse(index) { 0 }
-        return if (code > 0) pressure or (1 shl (1 + code.coerceAtMost(7))) else pressure
     }
 
     fun isTireAbnormal(index: Int): Boolean = tireWarningFlags(index) != 0
@@ -224,6 +251,7 @@ data class StandardVehicleState(
         put("tireKpa", JSONArray(tireKpa.toList()))
         put("tireTempC", JSONArray(tireTempC.toList()))
         put("tireAlert", JSONArray(tireAlert.toList()))
+        put("tirePageUnavailable", tirePageUnavailable)
         put("lampWord1", lampWord1)
         put("lampWord2", lampWord2)
         put("activeLamps", JSONArray(activeLamps))
@@ -263,6 +291,9 @@ data class StandardVehicleState(
     }
 
     companion object {
+        /** 胎温原码 0..255 只能换算出 -40..126°C。未收到当前轮位前不得展示缓存默认值。 */
+        const val NO_TIRE_TEMPERATURE = -127
+
         fun fromJson(raw: String): StandardVehicleState {
             val o = JSONObject(raw)
             fun intArr(name: String, def: Int): IntArray {
@@ -305,9 +336,10 @@ data class StandardVehicleState(
                 animDone = o.optBoolean("animDone", false),
                 faultPopupId = o.optInt("faultPopupId", 0),
                 adasPopupId = o.optInt("adasPopupId", 0),
-                tireKpa = intArr("tireKpa", 240),
-                tireTempC = intArr("tireTempC", 25),
+                tireKpa = intArr("tireKpa", 0),
+                tireTempC = intArr("tireTempC", NO_TIRE_TEMPERATURE),
                 tireAlert = intArr("tireAlert", 0),
+                tirePageUnavailable = o.opt("tirePageUnavailable") == true,
                 lampWord1 = o.optLong("lampWord1", 0L),
                 lampWord2 = o.optLong("lampWord2", 0L),
                 activeLamps = lamps,

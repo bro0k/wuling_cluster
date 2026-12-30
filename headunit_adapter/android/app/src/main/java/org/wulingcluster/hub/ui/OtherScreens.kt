@@ -171,8 +171,8 @@ fun DataBusScreen() {
                     KeyVal("纯电 / 燃油续航", "${vehicle.evRangeKm} km / " + if (vehicle.powertrain == "PHEV") "${vehicle.fuelRangeKm} km" else "—")
                     if (vehicle.powertrain == "PHEV") KeyVal("燃油量原值", vehicle.fuelBars.toString())
                     KeyVal("ODO / Trip / HEV", "${vehicle.odoKm} / ${"%.1f".format(vehicle.tripKm)} / ${vehicle.hevOdoKm} km")
-                    KeyVal("四轮胎压 (kPa)", vehicle.tireKpa.joinToString(" / "))
-                    KeyVal("四轮轮询胎温 (°C)", vehicle.tireTempC.joinToString(" / "))
+                    KeyVal("四轮胎压 (kPa)", (0..3).joinToString(" / ") { vehicle.tirePressureKpa(it)?.toString() ?: "—" })
+                    KeyVal("四轮轮询胎温 (°C)", (0..3).joinToString(" / ") { vehicle.tireTemperatureC(it)?.toString() ?: "—" })
                     KeyVal("四轮告警码（左前 / 右前 / 左后 / 右后）", vehicle.tireAlert.joinToString(" / "))
                 }
             }

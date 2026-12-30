@@ -496,6 +496,8 @@ class ClusterCompositorEngine(
         val navWorkingIndicator: Int = 0,
         val navSetSpeedStyle: Int = 0,
         val navSetSpeedKmh: Int? = null,
+        val panelAlerts: Long = 0L,
+        val tireReadingsUnavailable: Boolean = false,
     )
 
     internal data class SafetyTopBarKey(
@@ -2128,6 +2130,8 @@ class ClusterCompositorEngine(
                 tireKpaValues = state.tireKpa.wheelValues(),
                 tireTempValues = state.tireTempC.wheelValues(),
                 tireAlertValues = state.tireAlert.wheelValues(),
+                panelAlerts = L31AuroraWingLogic.panelAlerts(state),
+                tireReadingsUnavailable = state.tirePageUnavailable || state.vehicleFresh == false,
                 animDone = animDone,
                 allowDisp = allowDisp,
                 screenWidth = screenWidth,
